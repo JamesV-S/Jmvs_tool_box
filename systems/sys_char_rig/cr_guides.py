@@ -50,6 +50,7 @@ class CreateXfmGuides():
             print(f"rail module detected: {module_name}")
             guides, jnt_u_list = self.rail_guide_setup(module_name, unique_id, side, component_pos, component_ctrls)
         else:
+            print(f"standard module detected: {module_name}")
             guides = self.guide_setup(module_name, unique_id, side, component_pos, component_ctrls)
             jnt_u_list = []
         
@@ -88,7 +89,7 @@ class CreateXfmGuides():
         cmds.select(cl=1)
 
         # build orientation setup!
-        temp_ori_plane_dict = {"clavicle": 20, "shoulder": 20, "elbow": 20}
+        # temp_ori_plane_dict = {"clavicle": 20, "shoulder": 20, "elbow": 20}
         ori_plane_data = database_schema_002.RetrieveSpecificData(self.rig_db_directory, module_name, unique_id, side)
         ori_plane_dict = ori_plane_data.return_ori_plane_dict()
         print(f"CR_GUIDE:: ori_plane_dict =`{ori_plane_dict}`")
@@ -131,10 +132,15 @@ class CreateXfmGuides():
         
 
     def guide_setup(self, module_name, unique_id, side, component_pos, component_ctrls):
-        (f"Other module: {module_name}")
+        # print(f" > self.guide_import_dir: {self.guide_import_dir}")
         guides = []
         for key, pos in component_pos.items():
-            imported_guide = cmds.file(self.guide_import_dir, i=1, ns="component_guide", rnn=1)
+            imported_guide = cmds.file(
+                self.guide_import_dir, 
+                i=1, 
+                ns="component_guide", 
+                rnn=1
+                )
             guide_name = f"xfm_guide_{module_name}_{key}_{unique_id}_{side}"
             guides.append(cmds.rename(imported_guide[0], guide_name))
             cmds.xform(guide_name, translation=pos, worldSpace=1)
@@ -150,11 +156,14 @@ class CreateXfmGuides():
             cmds.delete(temp_grp)
             cmds.select(cl=1)
         
+        print(f"> Guides = {guides}")
         for x in range(len(guides)):
             try:
                 cmds.setAttr(f"{guides[x]}.overrideEnabled", 1)
                 cmds.setAttr(f"{guides[x]}.overrideColor", 25)
                 curve_name, joint_1 = utils.connect_guide(guides[x], guides[x+1])
+                print(f"> curve_name = {curve_name}")
+                print(f"> joint_1 = {joint_1}")
                 utils.group_guide_misc_objects([curve_name, joint_1], module_name, unique_id, side)
             except:
                 pass

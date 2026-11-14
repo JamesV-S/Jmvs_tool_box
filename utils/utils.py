@@ -962,17 +962,31 @@ def constrain_2_items(output_item, input_item, con_type, values):
 
 #------------------------------- GUIDES ---------------------------------------
 def group_guide_misc_objects(object_list, module_name, unique_id, side):
+    '''
+    :: Create the top misc group hierarchy and parent the curve & joint 
+    objects for the 'Deform Diagnostics' setup.
+    ''' 
+    print(f"object_list = {object_list}")
     parent_comp_grp = "grp_component_misc"
-    comp_misc_grp = f"grp_misc_{module_name}_component_{unique_id}_{side}" # xfm_grp_quadArm_component_0_L
+    comp_misc_grp = f"grp_misc_{module_name}_component_{unique_id}_{side}"
     
     if not cmds.objExists(parent_comp_grp):
         cmds.group(n=parent_comp_grp, em=1)
     if not cmds.objExists(comp_misc_grp):
         cmds.group(n=comp_misc_grp, em=1)
     
-    cmds.parent(comp_misc_grp, parent_comp_grp)
+    children = cmds.listRelatives(parent_comp_grp, ad=1, s=0)
+    print(f"Children = {children}")
+    # Check if `comp_misc_grp` isn't parented to `parent_comp_grp`
+    if children == None:
+        cmds.parent(comp_misc_grp, parent_comp_grp)
+    elif not comp_misc_grp in children:
+        cmds.parent(comp_misc_grp, parent_comp_grp)
+    
+    # parent the items to the component group. 
     for item in object_list:
         cmds.parent(item, comp_misc_grp)
+        
     return comp_misc_grp
     
 
