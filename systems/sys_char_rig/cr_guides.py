@@ -93,7 +93,14 @@ class CreateXfmGuides():
         ori_plane_data = database_schema_002.RetrieveSpecificData(self.rig_db_directory, module_name, unique_id, side)
         ori_plane_dict = ori_plane_data.return_ori_plane_dict()
         print(f"CR_GUIDE:: ori_plane_dict =`{ori_plane_dict}`")
-        ori_setup_class = orientation_setup.BuildOrientation(component_pos, self.rig_db_directory, ori_plane_dict, module_name, unique_id, side)       
+        ori_setup_class = orientation_setup.BuildOrientation(
+            component_pos, 
+            self.rig_db_directory, 
+            ori_plane_dict, 
+            module_name, 
+            unique_id, 
+            side
+            )       
 
         return guides, jnt_u_list
 
@@ -145,16 +152,17 @@ class CreateXfmGuides():
             guides.append(cmds.rename(imported_guide[0], guide_name))
             cmds.xform(guide_name, translation=pos, worldSpace=1)
         
-        if side == "R":
-            temp_grp = cmds.group(n=f"temp_grp_{module_name}_{unique_id}_{side}", em=1)
-            for guide in guides:
-                cmds.parent(guide, temp_grp)
-            cmds.setAttr(f"{temp_grp}.scaleX", -1)
-            for guide in guides:
-                cmds.parent(guide, w=1)
-                cmds.makeIdentity(guide, t=0, r=1, s=1)
-            cmds.delete(temp_grp)
-            cmds.select(cl=1)
+        # # Mirroring - shouldn't do this here
+        # if side == "R":
+        #     temp_grp = cmds.group(n=f"temp_grp_{module_name}_{unique_id}_{side}", em=1)
+        #     for guide in guides:
+        #         cmds.parent(guide, temp_grp)
+        #     cmds.setAttr(f"{temp_grp}.scaleX", -1)
+        #     for guide in guides:
+        #         cmds.parent(guide, w=1)
+        #         cmds.makeIdentity(guide, t=0, r=1, s=1)
+        #     cmds.delete(temp_grp)
+        #     cmds.select(cl=1)
         
         print(f"> Guides = {guides}")
         for x in range(len(guides)):

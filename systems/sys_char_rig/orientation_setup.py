@@ -23,6 +23,7 @@ class BuildOrientation():
         retrieve_rot_data = database_schema_002.RetrievePlacementData(
             self.rig_db_directory, self.module, self.unique_id, self.side)
         self.comp_rot_dict = retrieve_rot_data.return_existing_rot_dict()
+        print(f"BuildOrientation: module = `{module}`/ unique_id = `{unique_id}` / side = `{side}` / comp_pos_dict = `{self.comp_pos_dict}`")
         print(f"BuildOrientation: module = `{module}`/ unique_id = `{unique_id}` / side = `{side}` / comp_rot_dict = `{self.comp_rot_dict}`")
         
         # Initialise group hierarchy

@@ -8,6 +8,7 @@ import importlib
 import os
 import re
 import numpy as np
+from numpy import matrix as nMatrix
 from contextlib import contextmanager
 try:
     from PySide6.QtCore import QSignalBlocker
@@ -1126,6 +1127,31 @@ Rots_dictionary =  {
     'ori_quadLeg_hip_0_L': [52.098700192501376, -22.22830827463846, -86.18971347166391]}
 
 #--------------------------------- MATRIX -------------------------------------
+class MIRRORAXIS(object):
+    '''
+    Variables that store the mirrored matrix multiplier.
+    '''
+    X = 'x'  # across X  (left right)
+    Y = 'y'  # across Y  (up down)
+    Z = 'z'  # across Z  (front back)
+
+    X_MATRIX = nMatrix([[-1.0, 0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0, 0.0],
+                        [0.0, 0.0, 1.0, 0.0],
+                        [0.0, 0.0, 0.0, 1.0]])
+    Y_MATRIX = nMatrix([[1.0, 0.0, 0.0, 0.0],
+                        [0.0, -1.0, 0.0, 0.0],
+                        [0.0, 0.0, 1.0, 0.0],
+                        [0.0, 0.0, 0.0, 1.0]])
+    Z_MATRIX = nMatrix([[1.0, 0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0, 0.0],
+                        [0.0, 0.0, -1.0, 0.0],
+                        [0.0, 0.0, 0.0, 1.0]])
+    
+    def __init__(self):
+        pass
+
+
 def clean_opm(obj):
     cmds.select(obj)
     OPM.OpmCleanTool()
@@ -1333,9 +1359,6 @@ def matrix_control_FowardKinematic_setup(fk_source_ctrl, fk_target_ctrl, fk_loca
     connect_attr(f"{fk_source_ctrl}{Plg.wld_mtx_plg}", f"{MM_ctrl_fk}{Plg.mtx_ins[1]}")
     connect_attr(f"{MM_ctrl_fk}{Plg.mtx_sum_plg}", f"{fk_target_ctrl}{Plg.opm_plg}")
 
-    
-
-
 
 def matrix_to_trs(mtx):
     '''
@@ -1345,8 +1368,11 @@ def matrix_to_trs(mtx):
     Args:
     mtx (list): matrix float list 
     '''
-    # Convert list to MMatrix
-    maya_mtx = om.MMatrix([mtx[i:i+4] for i in range(0, 16, 4)])
+    # # Convert list to MMatrix
+    # maya_mtx = om.MMatrix([mtx[i:i+4] for i in range(0, 16, 4)])
+    
+    # Cr a direct contructor from a flat list of 16 float values
+    maya_mtx = om.MMatrix(mtx)
     
     # Create transformation matrix wrapper
     transform = om.MTransformationMatrix(maya_mtx)
@@ -1366,12 +1392,12 @@ def matrix_to_trs(mtx):
 
 def trs_to_matrix(translation_ls, rotation_ls):
     '''
-    Explanation: Takes a list of translation values and
-    a list of rotation values and converts them into a flattened matrix list.
+    Explanation: Takes a list of translation values and a list of 
+    rotation values and converts them into a flattened matrix list.
 
     Args:
-    translation_ls (list): translation float list [#.#, #.#, #.#] 
-    rotation_ls (list): rotation float list 
+        translation_ls (list): translation float list [#.#, #.#, #.#] 
+        rotation_ls (list): rotation float list 
     '''
     # Convert rotation from degrees to radians
     rx, ry, rz = [math.radians(x) for x in rotation_ls]

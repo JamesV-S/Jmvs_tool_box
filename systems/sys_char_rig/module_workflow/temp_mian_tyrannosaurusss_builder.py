@@ -31,7 +31,7 @@ importlib.reload(build_root)
 importlib.reload(build_spine)
 importlib.reload(build_quadLeg)
 
-# raw module-specific data
+# raw module-specific data (Gathered with `raw_data_module_manager.py`)
 root_data = {
     "module_name":"root",
     "external_plg_dict": {
@@ -208,7 +208,9 @@ quadLeg_data = {
             'ctrl_ik_quadLeg_ankle_0_L': [0.0, 6.897799061450715, 0.0]
             }
         }, 
-        'axis_dict': {'prim': 'X', 'scnd': 'Y', 'wld': 'Z'}
+    'axis_dict': {
+        'prim': 'X', 'scnd': 'Y', 'wld': 'Z'
+        }
     }
 
 # Isolated module-specific data flow

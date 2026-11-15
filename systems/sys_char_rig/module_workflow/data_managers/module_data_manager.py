@@ -21,7 +21,7 @@ class ModuleDataManager:
     def _validate_data(self):
         '''
         # Description:
-            Ensures the required data is exists
+            Ensures the required data exists, raise an error if not. 
         # Attributes:
         # Returns:
         '''

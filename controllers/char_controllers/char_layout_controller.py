@@ -84,7 +84,7 @@ class CharLayoutController:
     def set_prerequisite_signals(self):
         self.view.all_crv_sel_checkBox.setChecked(True)
         self.view.controls_crv_edit_checkBox.setChecked(True)
-        self.view.guide_crv_edit_checkBox.setChecked(False)
+        self.view.guide_crv_edit_checkBox.setChecked(True)
         
         # Does this slow it down> -> Use the variable instead
         self.sig_all_crv_sel_checkBox()
@@ -142,19 +142,22 @@ class CharLayoutController:
 
         # ------------ Management options ------------
             # ---- Tab1 - Curves ----
+                # ---- Select Data ----
+        self.view.select_data_in_comp_btn.clicked.connect(self.sig_sl_data_in_comp_btn)
+
                 # ---- Curve Editing ----
         self.view.all_crv_sel_checkBox.stateChanged.connect(self.sig_all_crv_sel_checkBox)
         self.view.ik_crv_sel_checkBox.stateChanged.connect(self.sig_ik_crv_sel_checkBox)
         self.view.fk_crv_sel_checkBox.stateChanged.connect(self.sig_fk_crv_sel_checkBox)
         self.view.ori_guide_sel_checkBox.stateChanged.connect(self.sig_ori_guide_sel_checkBoxx)
         self.view.xfm_guide_sel_checkBox.stateChanged.connect(self.sig_xfm_guide_sel_checkBox)
-
-        self.view.mirror_comp_btn.clicked.connect(self.sig_mirror_comp_btn)
         self.view.store_curve_comp_btn.clicked.connect(self.sig_store_curve_comp_btn)
-
+        
+                # ---- Mirror Editing ----
+        self.view.mirror_comp_btn.clicked.connect(self.sig_mirror_comp_btn)
         self.view.controls_crv_edit_checkBox.stateChanged.connect(self.sig_ctrl_crv_edit_checkBox)
         self.view.guide_crv_edit_checkBox.stateChanged.connect(self.sig_guide_crv_edit_checkBox)
-        self.view.select_data_in_comp_btn.clicked.connect(self.sig_sl_data_in_comp_btn)
+        
                 # ---- Template Display ----
         self.view.guide_template_checkBox.stateChanged.connect(self.sig_guide_template_checkBox)
         self.view.controls_template_checkBox.stateChanged.connect(self.sig_controls_template_checkBox)
@@ -662,9 +665,9 @@ class CharLayoutController:
         self.val_guide_crv_edit_checkBox = self.view.guide_crv_edit_checkBox.isChecked()
     
 
-    def sig_mirror_comp_btn(self, ):
+    def sig_mirror_comp_btn(self):
         component_selection = utils_QTree.get_component_name_TreeSel(self.view.mdl_tree_view , self.view.mdl_tree_model)
-        print(f"component_selection = {component_selection}")
+        print(f" <> Mirror button clicked: component_selection = {component_selection}")
         total_index = len(component_selection)
         # try: 
         for stp, component in enumerate(component_selection):

@@ -26,8 +26,10 @@ from databases import (
 )
 
 from systems.sys_char_rig import (
-    raw_data_fkik_dicts
+    raw_data_fkik_dicts, 
+    mirror_transform_data
 )
+
 
 importlib.reload(utils)
 importlib.reload(utils_os)
@@ -36,6 +38,7 @@ importlib.reload(utils_QTree)
 importlib.reload(database_schema_002)
 importlib.reload(db_connection_tracker)
 importlib.reload(raw_data_fkik_dicts)
+importlib.reload(mirror_transform_data)
 
 
 class CharLayoutModel:
@@ -581,7 +584,9 @@ class CharLayoutModel:
             middle_comp = False
             mirror_side = "L"
 
+        # middle_comp = False, ei not M
         if not middle_comp:
+            print(f" <> if `not middle_comp:`{middle_comp} ")
             # check if the databse exists:
             # Check if the database component exists or not
             get_db_data = database_schema_002.CheckMirrorData(rig_db_directory, module, unique_id, mirror_side)
@@ -589,10 +594,12 @@ class CharLayoutModel:
 
             print(f"Model > mirror database exists:  `{mirror_comp_exists}`")
 
+            # The mirrored component does not exist in the database. 
             if not mirror_comp_exists:
                 # placement_dict = {}
                 # user_settings_dict = {}
                 # controls_dict = {}
+                # Get the modules .json config data and add it to the database. 
                 for key, values in self.json_dict.items():
                     if key == f"{module}.json":
                         mdl_object_list = values['names']
@@ -626,23 +633,25 @@ class CharLayoutModel:
                 existing_pos_dict = retrieved_existing_dict.return_existing_pos_dict()
                 existing_rot_dict = retrieved_existing_dict.return_existing_rot_dict()
                 existing_plane_dict = retrieved_existing_dict.return_existing_plane_dict()
-                # Must invert the x value!!
                 '''
-                {'clavicle': [0.0, 0.0, 0.0], 
-                'shoulder': [2.9407037031303735, -5.366417614476933, -52.87199475566796], 
-                'elbow': [1.4116820605103142, -32.847391136978864, -52.004681579832805], 
-                'wrist': [1.4116820605103142, -32.847391136978864, -52.004681579832805]}
+                # this data isn't being mirrored!
+                # MUST mirror the pos & rot data!
                 '''
-
+                print(f" <> existing_pos_dict = {existing_pos_dict}")
+                print(f" <> existing_rot_dict = {existing_rot_dict}")
                 
-                print(f"MIRROR: ORI: existing_rot_dict = {existing_rot_dict}")
-                # mirror
+                mirror_class_obj = mirror_transform_data.M(
+                    existing_pos_dict, existing_rot_dict, side)
+                mirrored_pos_dict, mirrored_rot_dict = mirror_class_obj.mirror_matrix()
+                print(f" <>> mirrored_pos_dict = {mirrored_pos_dict}")
+                print(f" <>> mirrored_rot_dict = {mirrored_rot_dict}")
+                
                 # apply these to the mirrored component
                 database_schema_002.UpdateSpecificPlacementPOSData(
-                    rig_db_directory, module, unique_id, mirror_side, existing_pos_dict
+                    rig_db_directory, module, unique_id, mirror_side, mirrored_pos_dict
                     )
                 database_schema_002.UpdatePlacementROTData(
-                    rig_db_directory, module, unique_id, mirror_side, existing_rot_dict, existing_plane_dict)
+                    rig_db_directory, module, unique_id, mirror_side, mirrored_rot_dict, existing_plane_dict)
 
 
     def commit_module_edit_changes(self, component, val_availableRigComboBox, val_joint_editing_checkBox, val_ctrl_editing_checkBox, jnt_num):
@@ -674,8 +683,9 @@ class CharLayoutModel:
     def align_orientation_to_last(self, guide_selection):
         '''
         # Description:
-        Call util functions to set the X (first item of a rotation list) of 
-        selected ori_guides to the same as the last orig_guide in the list
+        set the X (first item of a rotation list) of selected ori_guides 
+        to the same as the last orig_guide in the list by calling utility 
+        functions.
         # Arguments:
             guide_selection (list): Selected ori_guides in the scene. 
         # Returns: N/A 
