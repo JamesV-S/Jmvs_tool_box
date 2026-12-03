@@ -72,12 +72,12 @@ def keyframeSelectedControls(startFrame=0, endFrame=400, interval=10):
 
 #---------------------------- CONNECTIONS -------------------------------------
 def cr_node_if_not_exists(util_type, node_type, node_name, set_attrs=None):
-    # use this dict to swap the attribute the BM is using!
+    # This dict swaps the attribute the BM is using to support maya 2022!
     blend_matrix_attr_dict = {
         "translateWeight":"useTranslate", 
-        "rotateWeight": "useRotate",
-        "scaleWeight": "useScale",
-        "shearWeight": "useShear"
+        "rotateWeight":"useRotate",
+        "scaleWeight":"useScale",
+        "shearWeight":"useShear"
         }
     if not cmds.objExists(node_name):
         if util_type:

@@ -31,6 +31,7 @@ class SystemSpine:
         self.dm:module_data_manager.ModuleDataManager = data_manager 
         print("<- - ->")
         print(f"SystemSpine -> dat_manager = {data_manager}")
+        
 
 
     # Phase 2 - Module-specific class functions in 'System[ModuleName]'
@@ -94,167 +95,220 @@ class SystemSpine:
             cmds.setAttr(f"{inputs_grp}.{self.dm.mdl_nm}{x}_Stretch_Volume", -0.5)
 
 
-    def wire_spine_ctrls(self, input_grp, fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls):
-        '''
-        TO DO:
-            Add rotation data too w/ 'self.dm.fk_rot_dict (dict)' & 'self.dm.ik_rot_dict (dict)'.
-        # Description:
-            Sets up the control's relationship, positions them using matrix data 
-            as well as how the 3 states work together:
-            - Fk controls setup.
-            - InverseFK control setup.
-            - End fk controls Top ik ctrl.
-            - End fkInv controls Bottom ik ctrl.
+    class cls_wire_spine_controls():
+        def __init__(self, data_manager, input_grp, fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls):
+            self.dm:module_data_manager.ModuleDataManager = data_manager 
+            '''
+            Sets up the spine control's positions & relationships together 
+            using matrix data
+            Args:
+                input_grp (string): Group for input data for this module.
+            '''
+            # test = data_manager
+            self.wire_fk_cotntrols(input_grp, fk_ctrl_ls)
+            self.wire_fk_cotntrols(input_grp, inv_ctrl_ls, True)
+            self.wire_ik_cotntrols(
+                input_grp, fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls
+                )
+            
+            
+        def wire_fk_cotntrols(self, input_grp, fk_ctrl_ls, inv=False):
+            '''
+            Fk chain control setup driving & driven by matrices 
+            # Args:
+                input_grp (string): Group for input data for this module.
+                fk_ctrl_ls (list): List of Fk controls.
+                inv (Bool): If, the direction of the fk chain is reversed.
+            '''
+            print(f"¬ run wire_fk_cotntrols")
+            if inv == True:
+                pos_dict = utils.reverse_dict(self.dm.fk_pos_dict)
+                rot_dict = utils.reverse_dict(self.dm.fk_rot_dict)
+                loc_name = 'loc_tempInv_'
+            else:
+                pos_dict = self.dm.fk_pos_dict
+                rot_dict = self.dm.fk_rot_dict
+                loc_name = 'loc_tempFk_'
+            
+            # Create the first [0] fk utility nodes 
+            MM_fk_0 = f"MM_{fk_ctrl_ls[0]}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_fk_0)
+            
+            # wire the fk 0 MMs
+            utils.set_transformation_matrix(list(pos_dict.values())[0], list(rot_dict.values())[0], f"{MM_fk_0}{utils.Plg.mtx_ins[0]}")
+            utils.connect_attr(f"{input_grp}.hook_mtx", f"{MM_fk_0}{utils.Plg.mtx_ins[1]}")
+            utils.connect_attr(f"{MM_fk_0}{utils.Plg.mtx_sum_plg}", f"{fk_ctrl_ls[0]}{utils.Plg.opm_plg}")
+            
+            # cr temp locators for FK ctrls local space positioning. 
+            fk_temp_loc_ls = []
+            for (key, pos_val), (key, rot_val) in zip(pos_dict.items(), rot_dict.items()):
+                loc_name = key.replace('ctrl_fk_', loc_name)# "ctrl_fk_bipedArm_'first parent'_0_L"
+                fk_temp_loc_ls.append(loc_name)
+                cmds.spaceLocator(n=loc_name)
+                cmds.xform(loc_name, t=pos_val, ro=rot_val, ws=1)
+            try:
+                for i in range(len(fk_temp_loc_ls)):
+                    cmds.parent(fk_temp_loc_ls[i+1],fk_temp_loc_ls[i])
+            except IndexError:
+                pass
+            
+            # Foward kinematic matrix setup w/ temp locators
+            for x in range(1, len(self.dm.fk_ctrl_list)):
+                utils.matrix_control_FowardKinematic_setup(fk_ctrl_ls[x-1], fk_ctrl_ls[x], fk_temp_loc_ls[x])
+            
+            cmds.delete(fk_temp_loc_ls[0])
+            
+        
+        def wire_ik_cotntrols(self, input_grp, fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls):
+            '''
+            IK ctrl top & bottom setup:
+            - Wire hierarchy: FK > IK_Top | Inv > IK_Bott | IK_top/bott > IK_mid
             - IK Top & Bottom controls share the control over the middle control.
-            This works by using the data of 'self.dm.fk_pos_dict (dict)' & 'self.dm.ik_pos_dict (dict)'
-            but not any rotation values are applied atm. 
-        # Arguments:
-            input_grp (string): Group for input data for this module.
-        # Returns: N/A
-        '''
-        # ---------------------------------------------------------------------
-        # FK & Inv ctrl setup
-        # Initalise inv pos & rot dicts by reversing the values. 
-        inv_pos_dict = utils.reverse_dict(self.dm.fk_pos_dict)
-        inv_rot_dict = utils.reverse_dict(self.dm.fk_rot_dict)
+            This works by using the data of 'self.dm.fk_pos/rot_dict (dict)'
+            & 'self.dm.ik_pos/rot_dict (dict)'
+            '''
+            print(f"¬ run wire_fk_cotntrols")
+            
+            top_ctl = ik_ctrl_ls[-1]
+            bot_ctl = ik_ctrl_ls[0]
+            mid_ctl = ik_ctrl_ls[1]
+            
+            # if atr_location == "top":
+            #     ik_atr_ctl = top_ctl
+            # if atr_location == "bot":
+            #     ik_atr_ctl = bot_ctl
+            # elif atr_location == "mid":
+            #     ik_atr_ctl = mid_ctl
+            
+            # Add squash attr to the last item in the list of ik ctrls, 
+            # then proxy to the others. 
+            utils.add_locked_attrib(ik_ctrl_ls[-1], ["Attributes"])
+            utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_State"], [0, 1], True)
+            utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_Anchor"], [0, 1], True)
+            utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_Volume"], [0, 1], True)
+            
+            # proxy the stretch attributes to the other ik ctrls!
+            for remaining_ik_ctrl in ik_ctrl_ls[:-1]:
+                utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, "attributes_dvdr")
+                utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_State")
+                utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_Anchor")
+                utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_Volume")
+                
+            # wire the Top & Bottom controls. 
+            self._wire_top_bottom_control(fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls, "top")
+            self._wire_top_bottom_control(fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls, "bot")
+            
+            # Wire the Middle control.
+            self._wire_middle_control(top_ctl, bot_ctl, mid_ctl)
+            
 
-        # Create the first [0] fk & inv utility nodes 
-        MM_fk_0 = f"MM_{fk_ctrl_ls[0]}"
-        MM_inv_0 = f"MM_{inv_ctrl_ls[0]}"
-            # cr the MM nodes
-        utils.cr_node_if_not_exists(1, 'multMatrix', MM_fk_0)
-        utils.cr_node_if_not_exists(1, 'multMatrix', MM_inv_0)
-            # append their names to the list
-        print(f"MM_fk_ls = `{MM_fk_0}`")
-        print(f"MM_inv_ls = `{MM_inv_0}`")
+        def _wire_top_bottom_control(self, fk_ctrl_ls, inv_ctrl_ls, ik_ctrl_ls, ctl_name):
+            '''
+            Wire the Top or Bottom control.
+            # Args:
+                ctl_name (string): Choose which control to wire up, the 
+                "top" or "bot" 
+            '''
+            if ctl_name == "top":
+                fk_parent = fk_ctrl_ls
+                MM_index = -1
+                pos_rot_dict_ls = [self.dm.fk_pos_dict, self.dm.fk_rot_dict]
+            elif ctl_name == "bot":
+                # All these variable's data are of the Inverse controls.
+                fk_parent = inv_ctrl_ls
+                MM_index = 0
+                pos_rot_dict_ls = [
+                    utils.reverse_dict(self.dm.fk_pos_dict), 
+                    utils.reverse_dict(self.dm.fk_rot_dict)
+                    ]
+                
+            MM_ik = f"MM_{ik_ctrl_ls[MM_index]}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_ik)
 
-        # wire the fk & inv 0 MMs
-        utils.set_transformation_matrix(list(self.dm.fk_pos_dict.values())[0], list(self.dm.fk_rot_dict.values())[0], f"{MM_fk_0}{utils.Plg.mtx_ins[0]}")
-        utils.set_transformation_matrix(list(inv_pos_dict.values())[0], list(inv_rot_dict.values())[0], f"{MM_inv_0}{utils.Plg.mtx_ins[0]}")
-    
-        utils.connect_attr(f"{input_grp}.hook_mtx", f"{MM_fk_0}{utils.Plg.mtx_ins[1]}")
-        utils.connect_attr(f"{input_grp}.hook_mtx", f"{MM_inv_0}{utils.Plg.mtx_ins[1]}")
+            # top/bot > matrixIn[0]/[1]
+            utils.wire_ofs_mtxIn0_1_to_1(
+                pos_rot_dict_ls, 
+                [self.dm.ik_pos_dict, self.dm.ik_rot_dict],
+                [-1], 
+                [MM_index],
+                MM_ik
+                )
+            utils.connect_attr(
+                f"{fk_parent[-1]}{utils.Plg.wld_mtx_plg}", 
+                f"{MM_ik}{utils.Plg.mtx_ins[1]}")
+            
+            utils.connect_attr(f"{MM_ik}{utils.Plg.mtx_sum_plg}", f"{ik_ctrl_ls[MM_index]}{utils.Plg.opm_plg}")
+                    
+                    
+        def _wire_middle_control(self, top_ctl, bot_ctl, mid_ctl):
+            '''
+            The blendMatrix workaround for Maya2022.
+            How it works:
+                Using multiple blendMatrix nodes for each transform 
+                creates a pass through type of behaviour and driving
+                the .weight attribute by a smooth float attribute it
+                provides the desired operation for rigs. Example file: 
+                C:\\Jmvs_RnD\\node_testing\\BM_Boolean_workaround_Maya2022.mb
+            '''
+            # calc this by the givin rotation values)
+                # Blend matrix for pos between top & bottom
+                # 2 flt nodes, 1 aim matracies & 1 CM for twisting.
+            
+            # Create nodes.
+            MM_ik = f"MM_{mid_ctl}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_ik)
+            
+            BM_Translate = f"BM_T_{mid_ctl}"
+            # the util function handles the BM atr name!
+            utils.cr_node_if_not_exists(
+                1, "blendMatrix", BM_Translate,
+                {
+                f"target[0].scaleWeight":0,
+                f"target[0].shearWeight":0,
+                f"target[0].rotateWeight":0,
+                f"target[0].translateWeight":1,
+                f"target[0].weight":0.5
+                }
+            )
+            
+            # cr twist util nodes     
+            twist_axis = self.dm.prim_axis
+            AM_ik_mid =  f"AM_sub_{mid_ctl}"
+            if twist_axis == "X":
+                utils.cr_node_if_not_exists(0, "aimMatrix", AM_ik_mid) 
+            elif twist_axis == "Y":
+                utils.cr_node_if_not_exists(0, "aimMatrix", AM_ik_mid, {f"primaryInputAxis{twist_axis}":1, "primaryInputAxisX":0}) 
+                
+            FM_ik_mid_sub = f"FM_sub_{mid_ctl}"
+            FM_ik_mid_div = f"FM_div_{mid_ctl}"
+            utils.cr_node_if_not_exists(1, "floatMath", FM_ik_mid_sub, {"operation":1})
+            utils.cr_node_if_not_exists(1, "floatMath", FM_ik_mid_div, {"operation":2, "floatB":0.5}) 
 
-        utils.connect_attr(f"{MM_fk_0}{utils.Plg.mtx_sum_plg}", f"{fk_ctrl_ls[0]}{utils.Plg.opm_plg}")
-        utils.connect_attr(f"{MM_inv_0}{utils.Plg.mtx_sum_plg}", f"{inv_ctrl_ls[0]}{utils.Plg.opm_plg}")
+            CM_ik_mid =  f"CM_{mid_ctl}"
+            utils.cr_node_if_not_exists(1, "composeMatrix", CM_ik_mid)
+            
+            # Connections
+                # for MM_mid_ctrl -> matrixIn[0]
+            utils.connect_attr(f"{top_ctl}.rotate{twist_axis}", f"{FM_ik_mid_sub}{utils.Plg.flt_A}")
+            utils.connect_attr(f"{bot_ctl}.rotate{twist_axis}", f"{FM_ik_mid_sub}{utils.Plg.flt_B}")
+            utils.connect_attr(f"{FM_ik_mid_sub}{utils.Plg.out_flt}", f"{FM_ik_mid_div}{utils.Plg.flt_A}")
+            utils.connect_attr(f"{FM_ik_mid_div}{utils.Plg.out_flt}", f"{CM_ik_mid}.inputRotate{twist_axis}")
+            utils.connect_attr(f"{CM_ik_mid}{utils.Plg.out_mtx_plg}", f"{MM_ik}{utils.Plg.mtx_ins[0]}")
+            
+                # > BM 
+            utils.connect_attr(f"{bot_ctl}{utils.Plg.wld_mtx_plg}", f"{BM_Translate}{utils.Plg.inp_mtx_plg}")
+            utils.connect_attr(f"{top_ctl}{utils.Plg.wld_mtx_plg}", f"{BM_Translate}{utils.Plg.target_mtx[0]}")
+                # > AM
+            utils.connect_attr(f"{BM_Translate}{utils.Plg.out_mtx_plg}", f"{AM_ik_mid}{utils.Plg.inp_mtx_plg}")
+            
+                # Aim matrix > MM
+            utils.connect_attr(f"{top_ctl}{utils.Plg.wld_mtx_plg}", f"{AM_ik_mid}.secondaryTargetMatrix")
+            utils.connect_attr(f"{top_ctl}{utils.Plg.wld_mtx_plg}", f"{AM_ik_mid}.primaryTargetMatrix")
+            utils.connect_attr(f"{AM_ik_mid}{utils.Plg.out_mtx_plg}", f"{MM_ik}{utils.Plg.mtx_ins[1]}")
+            
+                # MM > mid_ctl
+            utils.connect_attr(f"{MM_ik}{utils.Plg.mtx_sum_plg}", f"{mid_ctl}{utils.Plg.opm_plg}")
 
-        ''''''
-        # cr temp locators for FK & Inv ctrls local space. 
-        fk_temp_loc_ls = []
-        for (key, pos_val), (key, rot_val) in zip(self.dm.fk_pos_dict.items(), self.dm.fk_rot_dict.items()):
-            loc_name = key.replace('ctrl_fk_', 'loc_tempFk_')# "ctrl_fk_bipedArm_'first parent'_0_L"
-            fk_temp_loc_ls.append(loc_name)
-            cmds.spaceLocator(n=loc_name)
-            cmds.xform(loc_name, t=pos_val, ro=rot_val, ws=1)
-            # cmds.xform(loc_name, rotation=rot_val, ws=1)
-        try:
-            for i in range(len(fk_temp_loc_ls)):
-                cmds.parent(fk_temp_loc_ls[i+1],fk_temp_loc_ls[i])
-        except IndexError:
-            pass
-        
-        inv_temp_loc_ls = []
-        for (key, pos_val), (key, rot_val) in zip(inv_pos_dict.items(), inv_rot_dict.items()):
-            loc_name = key.replace('ctrl_fk_', 'loc_tempInv_')# "ctrl_fk_bipedArm_'first parent'_0_L"
-            inv_temp_loc_ls.append(loc_name)
-            cmds.spaceLocator(n=loc_name)
-            cmds.xform(loc_name, t=pos_val, ro=rot_val, ws=1)
-            # cmds.xform(loc_name, rotation=rot_val, ws=1)
-        try:
-            for i in range(len(inv_temp_loc_ls)):
-                cmds.parent(inv_temp_loc_ls[i+1],inv_temp_loc_ls[i])
-        except IndexError:
-            pass
-
-        # Foward kinematic matrix setup w/ temp locators
-        for x in range(1, len(self.dm.fk_ctrl_list)):
-            utils.matrix_control_FowardKinematic_setup(fk_ctrl_ls[x-1], fk_ctrl_ls[x], fk_temp_loc_ls[x])
-        
-        print(f"inv_ctrl_ls = `{inv_ctrl_ls}`")
-        for x in range(1, len(inv_ctrl_ls)):
-            utils.matrix_control_FowardKinematic_setup(inv_ctrl_ls[x-1], inv_ctrl_ls[x], inv_temp_loc_ls[x])
-
-        cmds.delete(fk_temp_loc_ls[0], inv_temp_loc_ls[0])
-
-        # ---------------------------------------------------------------------
-        # IK ctrl top & bottom setup
-        # wire hierarchy: FK > IK_Top | Inv > IK_Bott | IK_top/bott > IK_mid
-            # cr the MM for ik ctrls!
-        MM_ik_ls = []
-        # ik_ctrl_ls = []
-        for ik_ctrl_name in self.dm.ik_pos_dict.keys():
-            # ik_ctrl_ls.append(ik_ctrl_name)
-            MM_ik_name = f"MM_{ik_ctrl_name}"
-            utils.cr_node_if_not_exists(1, 'multMatrix', MM_ik_name)
-            MM_ik_ls.append(MM_ik_name)
-        # add squash attr to top ik ctrl
-        utils.add_locked_attrib(ik_ctrl_ls[-1], ["Attributes"])
-        utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_State"], [0, 1], True)
-        utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_Anchor"], [0, 1], True)
-        utils.add_float_attrib(ik_ctrl_ls[-1], [f"{self.dm.mdl_nm}_Stretch_Volume"], [0, 1], True)
-
-        # proxy the stretch attributes to the other ikctrls!
-        for remaining_ik_ctrl in ik_ctrl_ls[:-1]:
-            utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, "attributes_dvdr")
-            utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_State")
-            utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_Anchor")
-            utils.proxy_attr_list(ik_ctrl_ls[-1], remaining_ik_ctrl, f"{self.dm.mdl_nm}_Stretch_Volume")
-
-        # top > matrixIn[0]/[1]
-        utils.wire_ofs_mtxIn0_1_to_1([self.dm.fk_pos_dict, self.dm.fk_rot_dict], 
-                               [self.dm.ik_pos_dict, self.dm.ik_rot_dict],
-                               [-1], [-1],
-                               MM_ik_ls[-1])
-        utils.connect_attr(f"{fk_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{MM_ik_ls[-1]}{utils.Plg.mtx_ins[1]}") # MM_ik_top
-        
-        # bottom > matrixIn[0]/[1]
-        utils.wire_ofs_mtxIn0_1_to_1([inv_pos_dict, inv_rot_dict], 
-                               [self.dm.ik_pos_dict, self.dm.ik_rot_dict],
-                               [-1], [0],
-                               MM_ik_ls[0])
-        utils.connect_attr(f"{inv_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{MM_ik_ls[0]}{utils.Plg.mtx_ins[1]}") # MM_ik_bottom
-        
-        # IK middle ctrl wires ------------------------------------------------
-        twist_axis = self.dm.prim_axis
-        # calc this by the givin rotation values)
-            # Blend matrix for pos between top & bottom
-            # 2 flt nodes, 1 aim matracies & 1 CM for twisting
-        BM_ik_mid = f"BM_{ik_ctrl_ls[1]}"
-        utils.cr_node_if_not_exists(1, "blendMatrix", BM_ik_mid)
-        AM_ik_mid =  f"AM_sub_{ik_ctrl_ls[1]}"
-        if twist_axis == "X":
-            utils.cr_node_if_not_exists(0, "aimMatrix", AM_ik_mid) 
-        elif twist_axis == "Y":
-            utils.cr_node_if_not_exists(0, "aimMatrix", AM_ik_mid, {f"primaryInputAxis{twist_axis}":1, "primaryInputAxisX":0}) 
-        FM_ik_mid_sub = f"FM_sub_{ik_ctrl_ls[1]}"
-        FM_ik_mid_div = f"FM_div_{ik_ctrl_ls[1]}"
-        utils.cr_node_if_not_exists(1, "floatMath", FM_ik_mid_sub, {"operation":1})
-        utils.cr_node_if_not_exists(1, "floatMath", FM_ik_mid_div, {"operation":2, "floatB":0.5}) 
-        CM_ik_mid =  f"CM_{ik_ctrl_ls[1]}"
-        utils.cr_node_if_not_exists(1, "composeMatrix", CM_ik_mid)
-
-        # Connections
-        bot_ik_ctrl = ik_ctrl_ls[0]
-        top_ik_ctrl = ik_ctrl_ls[-1]
-            # for MM_mid_ctrl -> matrixIn[0]
-        utils.connect_attr(f"{bot_ik_ctrl}.rotate{twist_axis}", f"{FM_ik_mid_sub}{utils.Plg.flt_A}")
-        utils.connect_attr(f"{top_ik_ctrl}.rotate{twist_axis}", f"{FM_ik_mid_sub}{utils.Plg.flt_B}")
-        utils.connect_attr(f"{FM_ik_mid_sub}{utils.Plg.out_flt}", f"{FM_ik_mid_div}{utils.Plg.flt_A}")
-        utils.connect_attr(f"{FM_ik_mid_div}{utils.Plg.out_flt}", f"{CM_ik_mid}.inputRotate{twist_axis}")
-        utils.connect_attr(f"{CM_ik_mid}{utils.Plg.out_mtx_plg}", f"{MM_ik_ls[1]}{utils.Plg.mtx_ins[0]}")
-            # # for MM_mid_ctrl -> matrixIn[1]
-        utils.connect_attr(f"{bot_ik_ctrl}{utils.Plg.wld_mtx_plg}", f"{BM_ik_mid}{utils.Plg.inp_mtx_plg}")
-        utils.connect_attr(f"{top_ik_ctrl}{utils.Plg.wld_mtx_plg}", f"{BM_ik_mid}{utils.Plg.target_mtx[0]}")
-        cmds.setAttr(f"{BM_ik_mid}.target[0].translateWeight", 0.5)
-        utils.connect_attr(f"{BM_ik_mid}{utils.Plg.out_mtx_plg}", f"{AM_ik_mid}{utils.Plg.inp_mtx_plg}")
-        utils.connect_attr(f"{top_ik_ctrl}{utils.Plg.wld_mtx_plg}", f"{AM_ik_mid}.primaryTargetMatrix")
-        utils.connect_attr(f"{top_ik_ctrl}{utils.Plg.wld_mtx_plg}", f"{AM_ik_mid}.secondaryTargetMatrix")
-        utils.connect_attr(f"{AM_ik_mid}{utils.Plg.out_mtx_plg}", f"{MM_ik_ls[1]}{utils.Plg.mtx_ins[1]}")
-
-        # connect all MMs to all ik ctrls
-        for x in range(len(MM_ik_ls)):
-            utils.connect_attr(f"{MM_ik_ls[x]}{utils.Plg.mtx_sum_plg}", f"{ik_ctrl_ls[x]}{utils.Plg.opm_plg}")
-        
 
     def cr_logic_elements(self, fk_pos, fk_rot, ik_pos, ik_rot, fw_jnt_lists, bw_jnt_lists, rig_jnt_lists):
         '''        
@@ -794,4 +848,10 @@ class SystemSpine:
                                f"Pcon_nonFwBw_{nonrigStr[x]}.jnt_nonStrFw_{self.dm.mdl_nm}_spine{x}_{self.dm.unique_id}_MW0")
             utils.connect_attr(f"{ik_ctrl_ls[-1]}.{self.dm.mdl_nm}_Stretch_Anchor", 
                                f"Pcon_nonFwBw_{nonrigStr[x]}.jnt_nonStrBw_{self.dm.mdl_nm}_spine{backward_indexes[x]}_{self.dm.unique_id}_MW1")
-   
+
+
+
+        
+        
+        
+    

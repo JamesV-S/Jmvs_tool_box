@@ -152,18 +152,6 @@ class CreateXfmGuides():
             guides.append(cmds.rename(imported_guide[0], guide_name))
             cmds.xform(guide_name, translation=pos, worldSpace=1)
         
-        # # Mirroring - shouldn't do this here
-        # if side == "R":
-        #     temp_grp = cmds.group(n=f"temp_grp_{module_name}_{unique_id}_{side}", em=1)
-        #     for guide in guides:
-        #         cmds.parent(guide, temp_grp)
-        #     cmds.setAttr(f"{temp_grp}.scaleX", -1)
-        #     for guide in guides:
-        #         cmds.parent(guide, w=1)
-        #         cmds.makeIdentity(guide, t=0, r=1, s=1)
-        #     cmds.delete(temp_grp)
-        #     cmds.select(cl=1)
-        
         print(f"> Guides = {guides}")
         for x in range(len(guides)):
             try:
