@@ -546,6 +546,12 @@ def group_module(module_name, unique_id, side, input_grp, output_grp, ctrl_grp=N
 
 
 # ------------------------------- GET DATA ------------------------------------
+def get_object_shape(obj):
+    # `noIntermediate` along with `shapes` ignores other itermediate shape nodes.  
+    object_shape = cmds.listRelatives(obj, shapes=True, noIntermediate=True)[0] 
+    return object_shape
+
+
 def get_pv_pos_rot(top_obj, pv_obj, end_obj):
         # start = cmds.xform(top_obj, q=1,ws=1,t=1)
         # mid = cmds.xform(pv_obj, q=1,ws=1,t=1)
@@ -1090,6 +1096,155 @@ def connect_inv_matrix_to_skin_cluster(jnt_MM, inv_mtx_name, skincluster_name):
     # utils.connect_inv_matrix_to_skin_cluster("MD_jnt_ik_spine_middle", "IM_MD_jnt_ik_spine_middle", "")
 
 
+class ManualSkinCluster():
+    def __init__(self, msh, joints_ls, skin_node_name, id):
+        '''
+        This class creates a skinCluster with the `cmds.createNode()` 
+        command rather than the `cmds.skinCluster()` command. Therefore, 
+        I can chain multiple of this custom skincluster stup on a single 
+        mesh. Effectively mimicking the `-multi` flag on the `skinCluster`
+        command that was added in Maya2024.
+        
+        # Excalidraw file to help visualise the setup:
+        `Skin Setup` input & output hooks:
+        input = mesh shape node (meshShape_name.inMesh)
+        output = skinCluster node (skinCluster_name.outputGeometry[0])
+
+        Connection plugs:
+        skinCluster_name.outputGeometry[0] -> meshShape_name.inMesh (never reversed)
+
+        Hierarchy of connections:
+        |First_Skin_Setup
+            |-Second_Skin_Setup
+                |-etc,
+                    |-Mesh_Shape
+                    
+        Args:
+            msh (string): Name of geometry in scene.
+            skin_node_name (string): Name for custom skincluster.
+            id (int): Id for the new shape node's naming convention to 
+                    avoid maya's renamign issues. 
+        '''
+        print(f" <¬ calling `ManualSkinCluster()`")
+        # get mesh shape
+        # msh_shp = get_object_shape(msh)
+
+        # inp_shp, output_skn = self.custom_skin_cluster(msh, msh_shp, skin_node_name, id)
+        # self.wire_joints_to_skin_cluster(output_skn, joints_ls)
+        
+        
+        # self.initialise_weights_on_jvs_skin_clusters(msh, jnts_1, output_skn_1)
+    
+
+    def custom_skin_cluster(self, msh, skn_name, id):
+        print(f"_msh_ = {msh}")
+        
+        # cr the skinCluster using `createNode` command 
+        cr_node_if_not_exists(0, 'skinCluster',  skn_name)
+        
+        # Duplicate the shape as an imput to avoid a cycle when connecting outputGeometry back. 
+        input_shp = f"inp_{msh}Shape_{id}"
+        
+        # duplicate the obj transform
+        dupe = cmds.duplicate(msh)[0]
+        cmds.select(dupe)
+        # rename it's shape to s desired namespace
+        for i in cmds.ls(sl=True, dag=True, shapes=True, l=True):
+            cmds.rename(i, input_shp)
+        cmds.select(cl=1)
+        # parent the new shape to the obj's transform 
+        cmds.parent(input_shp, msh, shape=True, relative=True)
+        cmds.setAttr(f"{input_shp}.intermediateObject", 1)
+        # delete the transform
+        cmds.delete(dupe)
+        
+        # connect the input shape to the skincluster.
+        # (use the input shape because the mesh's shape would create a cycle!)
+        if msh.startswith("crv"):
+            connect_attr(f"{input_shp}{Plg.wld_space_plg}", f"{skn_name}.input[0].inputGeometry.")
+            connect_attr(f"{input_shp}.local", f"{skn_name}.originalGeometry[0].")
+        else:
+            print(f"`{msh}` does NOT begin w/ 'crv_' so it better be geometry!")
+            connect_attr(f"{input_shp}.outMesh", f"{skn_name}.input[0].inputGeometry.")
+        cmds.select(input_shp)
+        
+        return input_shp, skn_name
+
+
+    def wire_joints_to_skin_cluster(self, skn_node, joints):
+        # wire each joint influence to the custom skinCluster node!
+        for i, jnt in enumerate(joints):
+            cmds.connectAttr(f"{jnt}.worldMatrix[0]",  f'{skn_node}.matrix[{i}]', f=1)
+            
+            inv_matrix = cmds.getAttr(f'{jnt}.worldInverseMatrix[0]')
+            cmds.setAttr(f'{skn_node}.bindPreMatrix[{i}]', inv_matrix, type='matrix')
+            
+            # skinning visualisation
+            cmds.connectAttr(f'{jnt}.objectColorRGB', f'{skn_node}.influenceColor[{i}]', force=True)
+            
+            if not cmds.attributeQuery('liw', node=jnt, exists=True):
+                cmds.addAttr(jnt, longName='lockInfluenceWeights', shortName='liw', attributeType='bool', defaultValue=False)
+            cmds.connectAttr(f'{jnt}.liw', f'{skn_node}.lockWeights[{i}]', force=True)
+    
+    
+    def initialise_weights_on_jvs_skin_clusters(self, msh, joints, skn_node):
+        num_verts = cmds.polyEvaluate(msh, vertex=True)
+        for vertex_index in range(num_verts):
+            # set all to 1.0
+            cmds.setAttr(f"{skn_node}.weightList[{vertex_index}].weights[0]", 1.0)
+            # set other joints to 0.
+            for jnt_index in range(1, len(joints)):
+                cmds.setAttr(f'{skn_node}.weightList[{vertex_index}].weights[{jnt_index}]', 0.0)
+    
+    
+    def set_weights_on_curve(self, jnt_dict, skn_node):
+        '''
+        Set the weights for specific joints on the custom slinCluster 
+        specifically for one attached to a nurbsCurve.
+           
+        Args:
+            jnt_dict: key(string)="name of joint", val(int)=cv number.
+            skn_node(string): Name of custom skinCluster(SC). 
+        
+        *important: 
+          - The order which the joints were wired to the SC is the order 
+            of index that is used to set specific weights for specific 
+            joints. SO, the list of joints' order wired, MUST be the same
+            order used in the dictionary's keys. 
+                 
+          - setAttr settings work like so:
+            .weightList[#] = cv *index (the number of the desired cv)
+            .weights[0]" = joint *index (item num of joint in key list)
+        '''
+        for index, (jnt, cv) in enumerate(jnt_dict.items()):
+            if type(cv) is list:
+                print(f"A list, cv = {cv}")
+                for i in cv:
+                    cmds.setAttr(f"{skn_node}.weightList[{i}].weights[{index}]", 1.0)        
+            else:
+                print(f"Not a list, cv = {cv}")
+                cmds.setAttr(f"{skn_node}.weightList[{cv}].weights[{index}]", 1.0)        
+        
+    
+    def skinCluster_to_shape(self, skn, shp):
+        # if "crv" in shp.split("_"): 
+        #     shp_inp_atr = ".create"
+        # else:
+        #     pass
+        try:
+            cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}.inMesh', f=1)
+        except RuntimeError as e:
+            print(f"The target object attached the the custom SC isn't a mesh and must be a curve! Caught error: {e}")
+            cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}.create', f=1)
+            
+            
+            
+        # shp_inp_atr = ".inMesh"
+        # cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}{shp_inp_atr}', f=1)
+
+
+
+#------------------------------------------------------------------------------
 def joint_from_sel():
      sel = cmds.ls(sl=1, type="transform")
 

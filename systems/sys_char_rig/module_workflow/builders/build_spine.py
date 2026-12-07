@@ -98,9 +98,9 @@ class BuildSpine(module_blueprint.ModuleBP, system_spine.SystemSpine):
                                     fk_logic_ls, inv_logic_ls, ik_logic_ls)
         self.wire_ik_bott_top_logic_to_skn('skn', self.dm.skel_pos_dict, ik_logic_ls, self.dm.ik_ctrl_list)
         
-        # # stretch ik setup 
-        # self.wire_ik_stretch_setup("StrFw", logic_FWcurve, self.dm.skel_pos_dict, fm_global_FWnode, 
-        #                            ik_logic_ls, self.dm.ik_ctrl_list, jnt_mid_hold)
+        # stretch ik setup 
+        self.wire_ik_stretch_setup("StrFw", logic_FWcurve, self.dm.skel_pos_dict, fm_global_FWnode, 
+                                   ik_logic_ls, self.dm.ik_ctrl_list, jnt_mid_hold)
         # self.wire_ik_stretch_setup("StrBw", logic_BWcurve, self.dm.skel_pos_dict, fm_global_BWnode, 
         #                            ik_logic_ls, self.dm.ik_ctrl_list, jnt_mid_hold, True)
 
