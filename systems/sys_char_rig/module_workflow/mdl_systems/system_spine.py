@@ -112,6 +112,7 @@ class SystemSpine:
                 )
             
             
+            
         def wire_fk_cotntrols(self, input_grp, fk_ctrl_ls, inv=False):
             '''
             Fk chain control setup driving & driven by matrices 
@@ -565,215 +566,237 @@ class SystemSpine:
         
         utils.connect_attr(f"{bottom_cM}{utils.Plg.out_mtx_plg}", f"{skn_bot_jnt}{utils.Plg.opm_plg}")
 
-    
-    def wire_ik_stretch_setup(self, jnt_pref, logic_curve, skeleton_pos_dict, fm_global_curve, 
-                                    ik_logic_ls, ik_ctrl_ls, jnt_mid_hold, backwards=False):
-        '''
-        # Description:            
-            Creates stretch setup on specified joint chain with an ik spline setup. 
-            Intentionally keeping the stretch on at all time & not connecting the stretch_state attr.
-        # Arguments:
-            jnt_pref (string): name of the joint chain to cr stretch setup on.
-            logic_curve (string): The name of the new curve created beforehand.
-            skeleton_pos_dict (dict): key = name of spine iteration (spine#), value = positonal data.
-            fm_global_curve (utility): Float math node of the arclength and 'globalScale' passed to this module.
-            backwards (bool): If True, the curve direction is reversed (0-1).
-        # Returns: N/A
-        '''
-        jnt_skeleton_ls = [f"jnt_{jnt_pref}_{self.dm.mdl_nm}_{j}_{self.dm.unique_id}_{self.dm.side}" for j in skeleton_pos_dict.keys()]
-        num_squash_jnts = len(skeleton_pos_dict.keys())-1
-        
-        print(f"jnt_skeleton_ls = `{jnt_skeleton_ls}`")
-        print(f"num_squash_jnts = `{num_squash_jnts}`")
-        print(f"ik_logic_ls = `{ik_logic_ls}`") # ['jnt_ik_spine_bottom_0_M', 'jnt_ik_spine_middle_0_M', 'jnt_ik_spine_top_0_M']
-        print(f"jnt_mid_hold = `{jnt_mid_hold}`") # 'jnt_ik_spine_middleHold'
 
-        '''
-        re-write the skinning setup on the curve using your custom 
-        skinning class. 
-        '''
+    class cls_wire_ik_stretch_setup():
+        def __init__(
+            self, data_manager, jnt_pref, logic_curve, skeleton_pos_dict, 
+            fm_global_curve, ik_logic_ls, ik_ctrl_ls, jnt_mid_hold, backwards=False
+            ):
+            self.dm:module_data_manager.ModuleDataManager = data_manager 
+            '''
+            Creates stretch setup on s specified joint chain with an ik 
+            spline setup. (Intentionally keeping the stretch on at all 
+            time & not connecting the stretch_state attr - *Why?)
+            
+            Args:
+                jnt_pref (string): name of the joint chain to cr stretch
+                                setup on.
+                logic_curve (string): Name of the existing curve.
+                skeleton_pos_dict (dict): key=name of spine iteration (spine#), value = positonal data.
+                fm_global_curve (utility): Float math node of the arclength and 'globalScale' passed to this module.
+                backwards (bool): If True, the curve direction is reversed (0-1)
+            '''
+            self.num_squash_jnts = len(skeleton_pos_dict.keys())-1
+            self.jnt_skeleton_ls = self.get_stretch_joint_list(jnt_pref, skeleton_pos_dict)
+            
+            # First steps, skin the ik joints to the curve (multi skin)
+            print(f"¬backwards = {backwards}")
+            self.skin_curve(jnt_pref, logic_curve, ik_logic_ls, ik_ctrl_ls, backwards)
+            # Drive the joint's by the IK control joints to stretch the StrFw/Bw chains
+            self.stretch_joints_setup(jnt_pref, skeleton_pos_dict, fm_global_curve, backwards)
+            # Attach the joint chain to the curve with an ik spline 
+            # (could be replaced some day by a better method).
+            hdl_spine_name = self.ik_spline_setup(jnt_pref, logic_curve)
+            self.ikhandle_advanced_twist_setup(hdl_spine_name, ik_ctrl_ls, backwards)
+            
+            
+        def get_stretch_joint_list(self, jnt_pref, skeleton_pos_dict):
+            '''
+            Return the specific StrFw/Bw skeleton joint chain as a list.
+            '''
+            jnt_skeleton_ls = [
+                f"jnt_{jnt_pref}_{self.dm.mdl_nm}_{j}_{self.dm.unique_id}_{self.dm.side}" 
+                for j in skeleton_pos_dict.keys()
+                ]
         
-        # curve skinning method: skin the top & bottom ik skn joints to curve skin 
-        # the middle & hold logic joints create inversmatrix, > plug middle MM into inversmatrix
-        # > plug inversematrix into bind bind pre-matrix on the 2nd skincluster!
-        
-        '''
-        Multi skinning setup explained!
-        (-) what does the middle hold joint do? 
-            =It was used to assign influence to the remaining cv's on the
-            curve that were not influenced by the middle ik joint. 
-            (with my new custom SC setup it becomes not needed because I
-            can assign the joint influences without needing to assign all
-            cvs on a curve. [I'm not sure about on a mesh tho])
-        (-*) what does the top & bottom ik joints do?
-            = they are attached to the first skinCluster and together 
-            they drive all the cv's on the curve (which is a must as it's 
-            the base SC). The top two sv's are driven by the top joint and
-            the same thing is done for the bottom lot for the bottom joint.  
-        (-*) what does the middle ik joint do?
-                = It's attached to the second skinCluster and it drives the two 
-                middle cvs on the curve; deforming the middle portion of the spine.
-                It's the only spine control with a scale value(the self.dm.prim_axis).    
-        '''
-        
-        
-        # initialise the necessary variables
-        crv_shp = utils.get_object_shape(logic_curve)
-        crv_name = logic_curve
-        skn_node_1 = f"SC_{self.dm.mdl_nm}_curve_001"
-        jnt_ls_1 = [ik_logic_ls[0], ik_logic_ls[-1]]
-        # (-*) the top & bottom jnt's MUST skin all the available verts 
-            # for two reasons:
-                #- deform the curve to produce a better shape
-                #- avoid double transforms. When I leave the two middle 
-                # cvs out of the first skinCluster's skinning you can see
-                # they do not follow the spine if it's driven by the cog or root.
-        jnt_cv_dict_1 = {
-            ik_logic_ls[0]:[0, 1],
-            ik_logic_ls[-1]:[2, 3],
-            }
-        
-        skn_node_2 = f"SC_{self.dm.mdl_nm}_curve_002"
-        jnt_ls_2 = [ik_logic_ls[1], jnt_mid_hold]
-        jnt_cv_dict_2 = {
-            ik_logic_ls[1]:[1, 2],
-            }
-            # jnt_mid_hold:[0,3]
-        
-        # call the class & store as an obj to call it's functions dynamically. 
-        skin_obj = utils.ManualSkinCluster(
-            crv_name,
-            jnt_ls_1,
-            skn_node_1,
-            1
-            )
-        
-            # create the custom skinCluster node
-        input_shp_1, skn_name = skin_obj.custom_skin_cluster(logic_curve, skn_node_1, 1)
-            # wire the joints to it
-        skin_obj.wire_joints_to_skin_cluster(skn_node_1, jnt_ls_1)
-        skin_obj.set_weights_on_curve(jnt_cv_dict_1, skn_node_1)
-        
-        input_shp_2, skn_name = skin_obj.custom_skin_cluster(logic_curve, skn_node_2, 2)
-            # wire the joints to it
-        skin_obj.wire_joints_to_skin_cluster(skn_node_2, jnt_ls_2)
-        skin_obj.set_weights_on_curve(jnt_cv_dict_2, skn_node_2)
+            return jnt_skeleton_ls
         
         
-        skin_obj.skinCluster_to_shape(skn_node_1, input_shp_2)
+        def skin_curve(self, jnt_pref, logic_curve, ik_logic_ls, ik_ctrl_ls, backwards):
+            '''
+            Multi skinning setup explained:
+                (-) what does the middle hold joint do? 
+                    =It was used to assign influence to the remaining cv's on the
+                    curve that were not influenced by the middle ik joint. 
+                    (with my new custom SC setup it becomes not needed because I
+                    can assign the joint influences without needing to assign all
+                    cvs on a curve. [I'm not sure about on a mesh tho])
+                (-*) what does the top & bottom ik joints do?
+                    = they are attached to the first skinCluster and together 
+                    they drive all the cv's on the curve (which is a must as it's 
+                    the base SC). The top two sv's are driven by the top joint and
+                    the same thing is done for the bottom lot for the bottom joint.  
+                (-*) what does the middle ik joint do?
+                        = It's attached to the second skinCluster and it drives the two 
+                        middle cvs on the curve; deforming the middle portion of the spine.
+                        It's the only spine control with a scale value(the self.dm.prim_axis). 
+            '''
+            crv_shp = utils.get_object_shape(logic_curve)
+            
+            skn_node_1 = f"SC_{jnt_pref}_{self.dm.mdl_nm}_curve_001"
+            skn_node_2 = f"SC_{jnt_pref}_{self.dm.mdl_nm}_curve_002"
+            jnt_ls_1 = [ik_logic_ls[0], ik_logic_ls[-1]]
+            jnt_ls_2 = [ik_logic_ls[1]] 
+            if backwards:
+                # account for the direction of the curve
+                A = [2, 3]
+                B = [0, 1]
+            else:
+                A = [0, 1]
+                B = [2, 3]
+            # dict's dictate which joints influence which cv's on the SC. 
+            jnt_cv_dict_1 = {ik_logic_ls[0]:A, ik_logic_ls[-1]:B}
+            jnt_cv_dict_2 = {ik_logic_ls[1]:[1, 2]}
+            
+            # Call the class & store as an obj to use its function's. 
+            skin_obj = utils.ManualSkinCluster(
+                logic_curve,
+                jnt_ls_1,
+                skn_node_1,
+                1
+                )
+            # Create the first skinCLuster & attach joints & set the weights.
+            input_shp_1 = skin_obj.custom_skin_cluster(logic_curve, skn_node_1, 1)
+            skin_obj.wire_joints_to_skin_cluster(skn_node_1, jnt_ls_1)
+            skin_obj.set_weights_on_curve(jnt_cv_dict_1, skn_node_1)
+            # Create the second skinCluster...
+            input_shp_2 = skin_obj.custom_skin_cluster(logic_curve, skn_node_2, 2)
+            skin_obj.wire_joints_to_skin_cluster(skn_node_2, jnt_ls_2)
+            skin_obj.set_weights_on_curve(jnt_cv_dict_2, skn_node_2)
+                    
+            # connect the first SC to the second_SC and then into the curve's shape. 
+            skin_obj.skinCluster_to_shape(skn_node_1, input_shp_2)
+            skin_obj.skinCluster_to_shape(skn_node_2, crv_shp)
+            
+            self._negate_SC_double_transform(ik_logic_ls, ik_ctrl_ls, skn_node_2)
         
-        skin_obj.skinCluster_to_shape(skn_node_2, crv_shp)
         
-        # The middle cvs on the `second_SC` are driven by the middle ik joint 
-        # and therefore its ctrl, and a double transform is accouring on 
-        # these middle cvs. 
-        # To fix this: Negate out the driving matrix by plugging the 
-                    # inverseMatrix of the ctrl into the `second_SC.bindPreMatrix[0]`
-        inv_mtx = f"IM_{ik_logic_ls[1]}"
-        utils.cr_node_if_not_exists(1, "inverseMatrix", inv_mtx)
-        utils.connect_attr(f"MM_{ik_ctrl_ls[1]}{utils.Plg.mtx_sum_plg}", f"{inv_mtx}{utils.Plg.inp_mtx_plg}")
-        utils.connect_attr(f"{inv_mtx}{utils.Plg.out_mtx_plg}", f"{skn_node_2}.bindPreMatrix[0]")
+        def _negate_SC_double_transform(self, ik_logic_ls, ik_ctrl_ls, skin_node):
+            '''
+            With multiple skinCluster's comes double transforms. 
+            Because the middle cvs on the `second_SC` are driven by the 
+            middle ik joint and therefore its ctrl, and a double transform 
+            is accouring on these middle cvs. 
+            '''            
+            inv_mtx = f"IM_{ik_logic_ls[1]}"
+            utils.cr_node_if_not_exists(1, "inverseMatrix", inv_mtx)
+            utils.connect_attr(f"MM_{ik_ctrl_ls[1]}{utils.Plg.mtx_sum_plg}", f"{inv_mtx}{utils.Plg.inp_mtx_plg}")
+            utils.connect_attr(f"{inv_mtx}{utils.Plg.out_mtx_plg}", f"{skin_node}.bindPreMatrix[0]")
         
-        # # Util nodes for stretch setup
-        # FM_spine_joints = f"FM_{jnt_pref}_{self.dm.mdl_nm}_joints_div_{self.dm.unique_id}"
-        # BC_spine_squash = F"BC_{jnt_pref}_{self.dm.mdl_nm}_stretchVolume_{self.dm.unique_id}"
-
-        # utils.cr_node_if_not_exists(1, "floatMath", FM_spine_joints, {"operation": 3, "floatB": num_squash_jnts})
-        # utils.cr_node_if_not_exists(1, "blendColors", BC_spine_squash, {"color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
+        
+        def stretch_joints_setup(self, jnt_pref, skeleton_pos_dict, fm_global_curve, backwards):
+            '''
+            wire the joints to stretch the appropriate distance (the joints are not 
+            driven by the curve's shape/deformation yet, just it's stretch 
+            direction)
+            the translation of joints is applied to the skeleton's `PRIMARY AXIS`.
+            '''         
+            # get FM_spine_joints_div.floatA attr. 
+            FM_spine_joints = f"FM_{jnt_pref}_{self.dm.mdl_nm}_joints_div_{self.dm.unique_id}"   
+            utils.cr_node_if_not_exists(1, "floatMath", FM_spine_joints, {"operation": 3, "floatB": self.num_squash_jnts})
+            still_stretch_dividend = cmds.getAttr(f"{FM_spine_joints}{utils.Plg.flt_A}")
+            
+            # cr utility nodes neccessary to blend a smooth on & off of the stretch
+            FM_trans_still = f"FM_{jnt_pref}_{self.dm.mdl_nm}_joints_div_still_{self.dm.unique_id}"
+            BC_stretch_active = F"BC_{jnt_pref}_{self.dm.mdl_nm}_activeStretch_{self.dm.unique_id}"
+            BC_stretch_still = F"BC_{jnt_pref}_{self.dm.mdl_nm}_stillStretchLength_{self.dm.unique_id}"
+            BC_stretch_output = F"BC_{jnt_pref}_{self.dm.mdl_nm}_translateStretchOutput_{self.dm.unique_id}"
+            utils.cr_node_if_not_exists(1, "floatMath", FM_trans_still, {"operation": 3, "floatA": still_stretch_dividend, "floatB": self.num_squash_jnts})
+            utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_active, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
+            utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_still, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
+            utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_output, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
+            
+            # Global scale
+            utils.connect_attr(f"{fm_global_curve}{utils.Plg.out_flt}", f"{FM_spine_joints}{utils.Plg.flt_A}")
+            
+            # connect FM to child BC's
+            utils.connect_attr(f"{FM_spine_joints}{utils.Plg.out_flt}", f"{BC_stretch_active}{utils.Plg.color1_plg[0]}")
+            utils.connect_attr(f"{FM_trans_still}{utils.Plg.out_flt}", f"{BC_stretch_still}{utils.Plg.color1_plg[0]}")
+            # connect child BC's to parent BC  
+            utils.connect_attr(f"{BC_stretch_active}{utils.Plg.out_letter[0]}", f"{BC_stretch_output}{utils.Plg.color1_plg[0]}")
+            utils.connect_attr(f"{BC_stretch_still}{utils.Plg.out_letter[0]}", f"{BC_stretch_output}{utils.Plg.color2_plg[0]}")
+            
+            # connect BC_spine_StretchOutput to skeleton.translatePrimaryAxis. 
+            if backwards:
+                # cr negative MD
+                md_negative = f"MD_{jnt_pref}_{self.dm.mdl_nm}_negativeStretchOutput_{self.dm.unique_id}"
+                utils.cr_node_if_not_exists(1, "multiplyDivide", md_negative, {"operation": 1, "input1X":-1})
+                # connect parent BC to negative MD            
+                utils.connect_attr(f"{BC_stretch_output}{utils.Plg.out_letter[0]}", f"{md_negative}{utils.Plg.input2_val[0]}")
+                for x in range(1, len(skeleton_pos_dict.keys())):  
+                    # connect negative MD to skeleton translatePrimaryAxis. 
+                    utils.connect_attr(f"{md_negative}{utils.Plg.out_axis[0]}", f"{self.jnt_skeleton_ls[x]}.translate{self.dm.prim_axis}")
+            else:
+                for x in range(1, len(skeleton_pos_dict.keys())):  
+                    utils.connect_attr(f"{BC_stretch_output}{utils.Plg.out_letter[0]}", f"{self.jnt_skeleton_ls[x]}.translate{self.dm.prim_axis}")
        
-        #    # joints FM
-        # utils.connect_attr(f"{fm_global_curve}{utils.Plg.out_flt}", f"{FM_spine_joints}{utils.Plg.flt_A}")
         
-        # # This provides the stretch effect by moving the joints. 
-        # #---- skeleton transaltion PRIMARY AXIS joint!
-        # # get FM_spine_joints_div.floatA attr and set it to new 
-        # still_stretch_dividend = cmds.getAttr(f"{FM_spine_joints}{utils.Plg.flt_A}")
-        # # cr utility nodes neccessary to blend a smooth on & off of the stretch
-        # FM_trans_still = f"FM_{jnt_pref}_{self.dm.mdl_nm}_joints_div_still_{self.dm.unique_id}"
-        # BC_stretch_active = F"BC_{jnt_pref}_{self.dm.mdl_nm}_activeStretch_{self.dm.unique_id}"
-        # BC_stretch_still = F"BC_{jnt_pref}_{self.dm.mdl_nm}_stillStretchLength_{self.dm.unique_id}"
-        # BC_stretch_output = F"BC_{jnt_pref}_{self.dm.mdl_nm}_translateStretchOutput_{self.dm.unique_id}"
-        # utils.cr_node_if_not_exists(1, "floatMath", FM_trans_still, {"operation": 3, "floatA": still_stretch_dividend, "floatB": num_squash_jnts})
-        # utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_active, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
-        # utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_still, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
-        # utils.cr_node_if_not_exists(1, "blendColors", BC_stretch_output, {"blender":1, "color1G": 1, "color2R": 1, "color2G": 1, "color2B": 1})
-        
-        # # connect FM to child BC's
-        # utils.connect_attr(f"{FM_spine_joints}{utils.Plg.out_flt}", f"{BC_stretch_active}{utils.Plg.color1_plg[0]}")
-        # utils.connect_attr(f"{FM_trans_still}{utils.Plg.out_flt}", f"{BC_stretch_still}{utils.Plg.color1_plg[0]}")
-        # # connect child BC's to parent BC  
-        # utils.connect_attr(f"{BC_stretch_active}{utils.Plg.out_letter[0]}", f"{BC_stretch_output}{utils.Plg.color1_plg[0]}")
-        # utils.connect_attr(f"{BC_stretch_still}{utils.Plg.out_letter[0]}", f"{BC_stretch_output}{utils.Plg.color2_plg[0]}")
-        # # Connect 'stetch' attrib to parent BC blender.
-        # # utils.connect_attr(f"{ik_ctrl_ls[-1]}.{self.dm.mdl_nm}_Stretch_State", f"{BC_stretch_output}{utils.Plg.blndr_plg}")
-        
-        # if backwards:
-        #     # cr negative MD
-        #     md_negative = f"MD_{jnt_pref}_{self.dm.mdl_nm}_negativeStretchOutput_{self.dm.unique_id}"
-        #     utils.cr_node_if_not_exists(1, "multiplyDivide", md_negative, {"operation": 1, "input1X":-1})
-        #     # connect parent BC to negative MD            
-        #     utils.connect_attr(f"{BC_stretch_output}{utils.Plg.out_letter[0]}", f"{md_negative}{utils.Plg.input2_val[0]}")
-        #     for x in range(1, len(skeleton_pos_dict.keys())):  
-        #         # connect negative MD to skeleton translatePrimaryAxis. 
-        #         utils.connect_attr(f"{md_negative}{utils.Plg.out_axis[0]}", f"{jnt_skeleton_ls[x]}.translate{self.dm.prim_axis}")
-        # else:
-        #     for x in range(1, len(skeleton_pos_dict.keys())):  
-        #         # connect BC_spine_StretchOutput to skeleton translatePrimaryAxis. 
-        #         utils.connect_attr(f"{BC_stretch_output}{utils.Plg.out_letter[0]}", f"{jnt_skeleton_ls[x]}.translate{self.dm.prim_axis}")
-        
-        # # ---------------
-        # # ik spline setup w/ advanced twist on ik handle
-        # print(f"ikHandle: jnt_pref = `{jnt_pref}`, jnt_skeleton_ls[-1] = {jnt_skeleton_ls[-1]}, jnt_skeleton_ls[0] = {jnt_skeleton_ls[0]},")
-        
-        # hdl_spine_name = f"hdl_{jnt_pref}_{self.dm.mdl_nm}_spline_{self.dm.unique_id}_{self.dm.side}"
-        # cmds.ikHandle( n=hdl_spine_name, sol="ikSplineSolver", c=logic_curve, sj=jnt_skeleton_ls[0], ee=jnt_skeleton_ls[-1], ccv=False, pcv=False)
-        # cmds.parent(hdl_spine_name, f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")
-        # # Enable advanced twist options on hdl_spine_name
-        # cmds.setAttr(  f"{hdl_spine_name}.dTwistControlEnable", 1 )
-        # cmds.setAttr( f"{hdl_spine_name}.dWorldUpType", 4 )              
+        def ik_spline_setup(self, jnt_pref, logic_curve):
+            '''
+            A standard ik spline to attach the joints to the curve.
+            '''
+            print(f"ikHandle: jnt_pref = `{jnt_pref}`, jnt_skeleton_ls[-1] = {self.jnt_skeleton_ls[-1]}, jnt_skeleton_ls[0] = {self.jnt_skeleton_ls[0]},")
+            
+            hdl_spine_name = f"hdl_{jnt_pref}_{self.dm.mdl_nm}_spline_{self.dm.unique_id}_{self.dm.side}"
+            cmds.ikHandle( n=hdl_spine_name, sol="ikSplineSolver", c=logic_curve, sj=self.jnt_skeleton_ls[0], ee=self.jnt_skeleton_ls[-1], ccv=False, pcv=False)
+            cmds.parent(hdl_spine_name, f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")
+            
+            return hdl_spine_name
         
         
-        # if self.dm.prim_axis == "X":
-        #     if backwards:
-        #         dForwardAxis = 1 # negativeX
-        #     else:
-        #         dForwardAxis = 0 # positiveX
-        #     dWorldUpAxis = 0 # PositiveY
-        #     dWorldUpVectorX = 0
-        #     dWorldUpVectorY = 1
-        #     dWorldUpVectorZ = 0
-
-        # elif self.dm.prim_axis == "Y":
-        #     if backwards:
-        #         dForwardAxis = 3 # negativeY
-        #     else:
-        #         dForwardAxis = 2 # positiveY
-        #     dWorldUpAxis = 3 # PositiveZ
-        #     dWorldUpVectorX = 0
-        #     dWorldUpVectorY = 0
-        #     dWorldUpVectorZ = 1
-
-        # cmds.setAttr(f"{hdl_spine_name}.dForwardAxis", dForwardAxis)
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpAxis", dWorldUpAxis )
-        # # Xvals
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorX", dWorldUpVectorX)
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndX", dWorldUpVectorX)
-        # # Yvals
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorY", dWorldUpVectorY)
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndY", dWorldUpVectorY)
-        # # Zvals
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorZ", dWorldUpVectorZ)
-        # cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndZ", dWorldUpVectorZ)
-
-        # if backwards:
-        #     # Set the 'World Up Object' to the controller the is driving the first joint of the chain. (ctrl_ik_pelvis)
-        #     utils.connect_attr(f"{ik_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrix")
-        #     utils.connect_attr(f"{ik_ctrl_ls[0]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrixEnd")
-        # else:
-        #     utils.connect_attr(f"{ik_ctrl_ls[0]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrix")
-        #     utils.connect_attr(f"{ik_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrixEnd")
-                  
-
+        def ikhandle_advanced_twist_setup(self, hdl_spine_name, ik_ctrl_ls, backwards):
+        # advanced spline setup
+            '''
+            Switch on & set the appropriate settings for the 
+            'Advanced_Twist_Controls' dropdown only found on a spline 
+            ikHandle. Then, drive the rotation of the ikHandle w/ the ik 
+            controls.
+            '''
+            if self.dm.prim_axis == "X":
+                if backwards:
+                    dForwardAxis = 1 # negativeX
+                else:
+                    dForwardAxis = 0 # positiveX
+                dWorldUpAxis = 0 # PositiveY
+                dWorldUpVectorX = 0
+                dWorldUpVectorY = 1
+                dWorldUpVectorZ = 0
+    
+            elif self.dm.prim_axis == "Y":
+                if backwards:
+                    dForwardAxis = 3 # negativeY
+                else:
+                    dForwardAxis = 2 # positiveY
+                dWorldUpAxis = 3 # PositiveZ
+                dWorldUpVectorX = 0
+                dWorldUpVectorY = 0
+                dWorldUpVectorZ = 1           
+            
+            # Enable advanced twist options on hdl_spine_name
+            cmds.setAttr(  f"{hdl_spine_name}.dTwistControlEnable", 1 )
+            cmds.setAttr( f"{hdl_spine_name}.dWorldUpType", 4 )
+            
+            # Forward axis
+            cmds.setAttr(f"{hdl_spine_name}.dForwardAxis", dForwardAxis)
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpAxis", dWorldUpAxis )
+            # Xvals
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorX", dWorldUpVectorX)
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndX", dWorldUpVectorX)
+            # Yvals
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorY", dWorldUpVectorY)
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndY", dWorldUpVectorY)
+            # Zvals
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorZ", dWorldUpVectorZ)
+            cmds.setAttr(f"{hdl_spine_name}.dWorldUpVectorEndZ", dWorldUpVectorZ)
+    
+            # drive's the rotation(twisting) of the ikhandles
+            if backwards:
+                # Set the 'World Up Object' to the controller the is driving the first joint of the chain. (ctrl_ik_pelvis)
+                utils.connect_attr(f"{ik_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrix")
+                utils.connect_attr(f"{ik_ctrl_ls[0]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrixEnd")
+            else:
+                utils.connect_attr(f"{ik_ctrl_ls[0]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrix")
+                utils.connect_attr(f"{ik_ctrl_ls[-1]}{utils.Plg.wld_mtx_plg}", f"{hdl_spine_name}.dWorldUpMatrixEnd")
 
 
     def wire_ik_volume_setup(self, jnt_pref, skeleton_pos_dict, input_grp, cv_info_node, fm_global_curve, ik_ctrl_ls):

@@ -1168,7 +1168,7 @@ class ManualSkinCluster():
             connect_attr(f"{input_shp}.outMesh", f"{skn_name}.input[0].inputGeometry.")
         cmds.select(input_shp)
         
-        return input_shp, skn_name
+        return input_shp
 
 
     def wire_joints_to_skin_cluster(self, skn_node, joints):
@@ -1203,9 +1203,9 @@ class ManualSkinCluster():
         specifically for one attached to a nurbsCurve.
            
         Args:
-            jnt_dict: key(string)="name of joint", val(int)=cv number.
+            jnt_dict: key(string)="name of joint", val(int/list)=cv numbers.
             skn_node(string): Name of custom skinCluster(SC). 
-        
+
         *important: 
           - The order which the joints were wired to the SC is the order 
             of index that is used to set specific weights for specific 
@@ -1234,10 +1234,8 @@ class ManualSkinCluster():
         try:
             cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}.inMesh', f=1)
         except RuntimeError as e:
-            print(f"The target object attached the the custom SC isn't a mesh and must be a curve! Caught error: {e}")
             cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}.create', f=1)
-            
-            
+                
             
         # shp_inp_atr = ".inMesh"
         # cmds.connectAttr(f'{skn}.outputGeometry[0]', f'{shp}{shp_inp_atr}', f=1)
