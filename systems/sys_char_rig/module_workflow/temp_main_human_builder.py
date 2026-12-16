@@ -243,10 +243,10 @@ spine_data_manager = module_data_manager.ModuleDataManager(spine_data)
 spine_build = build_spine.BuildSpine(spine_data_manager)
 spine_build.build()
 
-# # bipedArm mdl
-# bipedArm_data_manager = module_data_manager.ModuleDataManager(bipedArm_data)
-# bipedArm_build = build_bipedArm.BuildBipedArm(bipedArm_data_manager)
-# bipedArm_build.build()
+# bipedArm mdl
+bipedArm_data_manager = module_data_manager.ModuleDataManager(bipedArm_data)
+bipedArm_build = build_bipedArm.BuildBipedArm(bipedArm_data_manager)
+bipedArm_build.build()
 
 # # bipedLeg mdl
 # bipedLeg_data_manager = module_data_manager.ModuleDataManager(bipedLeg_data)

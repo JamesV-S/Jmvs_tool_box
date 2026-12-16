@@ -220,36 +220,57 @@ class ModuleBP:
     def wire_fk_ctrl_setup(self, inputs_grp, limbRt_ctrl, fk_ctrl_list, fk_pos_dict, fk_rot_dict):
         '''
         # Description:
-            FK logic setup:
-                - need corresponding fk joints (jnt_logic or jnt_fk -> depends on the module setup)
-                - base & limbRt to multMatrix each > blendMatrix.
-                - setup the fk controls with MM method. 
-                - connect ctrl rotates to fk joints rotates (direct or constraint -> depends on the module setup)
-                Temporary locators are used to position the fk control's with 
-                rotation data, using the locators local space matrix as an offset.
-                After the data is passed to the control correctly, temp locs r deleted.  
+            FK logic setup
+                - Create a base & limbRt multMatrix node, to them wire to
+                    a BM setup.
+                    The BM setup is for the fk control parent t.b.a. to 
+                    be driven by translation & rotation of the limbRt ctrl
+                    and toggle the rotation following with the 'follow' atr
+                    on the parent control.   
+                - Connect the parent fk control to the BM to follow the 
+                    `limbRt_ctrl`
+                - setup the fk controls with MM method.
+                - connect ctrl rotates to fk joints rotates 
+                    (direct or constraint -> depends on the module setup)
+                (Temporary locators are used to position the fk control's 
+                with rotation data, using the locators local space matrix
+                as an offset. After the data is passed to the control 
+                correctly, temp locs r deleted)  
         # Args:
             input_grp (string): Group for input data for this module.
-            fk_ctrl_list (list): Contains 3 fk control names.
-            fk_pos_dict (dict): key=Name of fk controls, value=Positional data.
-            fk_rot_dict (dict): key=Name of fk controls, value=Rotational data.
+            limbRt_ctrl (string): Name of the control to act as the root 
+                                control that the fk controls follow
+            fk_ctrl_list (list): fk control names in a list.
+            fk_pos_dict (dict): key=fk control name, value=Pos data.
+            fk_rot_dict (dict): key=fk control name, value=Rot data.
         # Returns:
-            BM_limb (utility): Limb root ctrl's matrix follow. 
+            BM_T_limb (utility): Limb root ctrl's matrix follow. 
         '''
         # Add follow attr to fk 'first parent' ctrl.
         follow_attr = f"Follow_{self.dm.mdl_nm}"
         utils.add_locked_attrib(fk_ctrl_list[0], ["Follows"])
         utils.add_float_attrib(fk_ctrl_list[0], [follow_attr], [0.0, 1.0], True)
         cmds.setAttr(f"{fk_ctrl_list[0]}.{follow_attr}", 1)
-        # cr blendMatrix setup to feed to fk ctrl/rigJnt 'first parent'. 
+        # cr blendMatrix setup to feed to fk ctrl/rigJnt 'first parent'.
         MM_limbBase = f"MM_{self.dm.mdl_nm}_fklimb_Base_{self.dm.unique_id}_{self.dm.side}"
         MM_limbRtCtrl = f"MM_{self.dm.mdl_nm}_fklimb_rootCtrl_{self.dm.unique_id}_{self.dm.side}"
-        BM_limb = f"BM_{self.dm.mdl_nm}__fklimb_blend_{self.dm.unique_id}_{self.dm.side}"
+        BM_T_limb = f"BM_{self.dm.mdl_nm}_T_fklimb_blend_{self.dm.unique_id}_{self.dm.side}"
+        BM_R_limb = f"BM_{self.dm.mdl_nm}_R_fklimb_blend_{self.dm.unique_id}_{self.dm.side}"
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_limbBase)
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_limbRtCtrl)
-        utils.cr_node_if_not_exists(1, 'blendMatrix', BM_limb, 
+        utils.cr_node_if_not_exists(1, 'blendMatrix', BM_T_limb, 
                                     {"target[0].scaleWeight":0, 
-                                     "target[0].shearWeight":0})
+                                     "target[0].shearWeight":0,
+                                     f"target[0].rotateWeight":0,
+                                     f"target[0].translateWeight":1,
+                                     f"target[0].weight": 1
+                                     })
+        utils.cr_node_if_not_exists(1, 'blendMatrix', BM_R_limb, 
+                                            {"target[0].scaleWeight":0, 
+                                             "target[0].shearWeight":0,
+                                             f"target[0].rotateWeight":1,
+                                             f"target[0].translateWeight":0,
+                                             })
         
         # wire to the limbRtBAse -> It's going into the fk 'first parent', so need it's pos(fk 'first parent'). 
         utils.set_transformation_matrix(list(fk_pos_dict.values())[0], list(fk_rot_dict.values())[0], f"{MM_limbBase}{utils.Plg.mtx_ins[0]}")
@@ -257,15 +278,18 @@ class ModuleBP:
             # MM_limbRtCtrl
         utils.set_transformation_matrix([0.0, 0.0, 0.0], list(fk_rot_dict.values())[0], f"{MM_limbRtCtrl}{utils.Plg.mtx_ins[0]}")
         utils.connect_attr(f"{limbRt_ctrl}{utils.Plg.wld_mtx_plg}", f"{MM_limbRtCtrl}{utils.Plg.mtx_ins[1]}")
-            # BM_limb
-        utils.connect_attr(f"{MM_limbBase}{utils.Plg.mtx_sum_plg}", f"{BM_limb}{utils.Plg.inp_mtx_plg}")
-        utils.connect_attr(f"{MM_limbRtCtrl}{utils.Plg.mtx_sum_plg}", f"{BM_limb}{utils.Plg.target_mtx[0]}")
-        try: # Maya 2025> 
-            utils.connect_attr(f"{fk_ctrl_list[0]}.{follow_attr}", f"{BM_limb}.target[0].rotateWeight")
-        except ValueError: # Maya 2022
-            utils.connect_attr(f"{fk_ctrl_list[0]}.{follow_attr}", f"{BM_limb}.target[0].useRotate")
-            
-        utils.connect_attr(f"{BM_limb}{utils.Plg.out_mtx_plg}", f"{fk_ctrl_list[0]}{utils.Plg.opm_plg}")
+        # BlendMatrix setup:
+            # wire BM.inp_mtx            
+        utils.connect_attr(f"{MM_limbBase}{utils.Plg.mtx_sum_plg}", f"{BM_T_limb}{utils.Plg.inp_mtx_plg}")
+        utils.connect_attr(f"{BM_T_limb}{utils.Plg.out_mtx_plg}", f"{BM_R_limb}{utils.Plg.inp_mtx_plg}")
+            # wire BM.tgt_mtx[0]
+        utils.connect_attr(f"{MM_limbRtCtrl}{utils.Plg.mtx_sum_plg}", f"{BM_T_limb}{utils.Plg.target_mtx[0]}")
+        utils.connect_attr(f"{MM_limbRtCtrl}{utils.Plg.mtx_sum_plg}", f"{BM_R_limb}{utils.Plg.target_mtx[0]}")
+            # wire BM.out_mtx -> fk root control .opm
+        utils.connect_attr(f"{BM_R_limb}{utils.Plg.out_mtx_plg}", f"{fk_ctrl_list[0]}{utils.Plg.opm_plg}")
+            # wire the follow attribute to BM
+        utils.connect_attr(f"{fk_ctrl_list[0]}.{follow_attr}", f"{BM_R_limb}.target[0].weight")
+        
         # create temp locators
         temp_loc_ls = []
         for (key, pos_val), (key, rot_val) in zip(fk_pos_dict.items(), fk_rot_dict.items()):
@@ -289,7 +313,7 @@ class ModuleBP:
         # delete the locators
         cmds.delete(temp_loc_ls[0])
         
-        return BM_limb
+        return BM_R_limb
 
 
     def wire_ik_ctrl_end(self, inputs_grp, limbRt_ctrl, ik_ctrl_list):
@@ -303,17 +327,17 @@ class ModuleBP:
             ik_ctrl_list (list): Contains ik control names.
         # Returns: N/A 
         '''
-        ik_ctrl_target = ik_ctrl_list[-1]
-        ik_tgt_nm = ik_ctrl_target.split('_')[-3]
-        print(f"ik_ctrl_target = `{ik_ctrl_target}`")
+        ik_ctrl_pv = ik_ctrl_list[-1]
+        ik_tgt_nm = ik_ctrl_pv.split('_')[-3]
+        print(f"ik_ctrl_pv = `{ik_ctrl_pv}`")
         print(f"limbRt_ctrl = `{limbRt_ctrl}`")
         print(f"ik_tgt_nm = `{ik_tgt_nm}`")        
 
         # Add follow attr to ik shoulder ctrl
         follow_attr = f"Follow_{self.dm.mdl_nm}"
-        utils.add_locked_attrib(ik_ctrl_target, ["Follows"])
-        utils.add_float_attrib(ik_ctrl_target, [follow_attr], [0.0, 1.0], True)
-        cmds.setAttr(f"{ik_ctrl_target}.{follow_attr}", 1)
+        utils.add_locked_attrib(ik_ctrl_pv, ["Follows"])
+        utils.add_float_attrib(ik_ctrl_pv, [follow_attr], [0.0, 1.0], True)
+        cmds.setAttr(f"{ik_ctrl_pv}.{follow_attr}", 1)
         # cr blendMatrix setup to feed to ik ctrl/rigJnt shoulder. 
         MM_ikBase = f"MM_{self.dm.mdl_nm}_{ik_tgt_nm}Ik_limbRtBase_{self.dm.unique_id}_{self.dm.side}"
         MM_iklimbRt = f"MM_{self.dm.mdl_nm}_{ik_tgt_nm}Ik_limbRtCtrl_{self.dm.unique_id}_{self.dm.side}"
@@ -329,10 +353,10 @@ class ModuleBP:
         utils.connect_attr(f"{inputs_grp}.base_mtx", f"{MM_ikBase}{utils.Plg.mtx_ins[1]}")        
             # Setting Rotation is involved!
         # MM_iklimbRt
-        tgt_local_object = f"temp_loc_{ik_ctrl_target}"
+        tgt_local_object = f"temp_loc_{ik_ctrl_pv}"
         cmds.spaceLocator(n=tgt_local_object)
-        cmds.xform(tgt_local_object, t=self.dm.ik_pos_dict[ik_ctrl_target], ws=1)
-        cmds.xform(tgt_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_target], ws=1)
+        cmds.xform(tgt_local_object, t=self.dm.ik_pos_dict[ik_ctrl_pv], ws=1)
+        cmds.xform(tgt_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_pv], ws=1)
         cmds.parent(tgt_local_object, limbRt_ctrl)
         get_local_matrix = cmds.getAttr(f"{tgt_local_object}.matrix")
 
@@ -343,9 +367,9 @@ class ModuleBP:
         # BM_ik
         utils.connect_attr(f"{MM_ikBase}{utils.Plg.mtx_sum_plg}", f"{BM_ik}{utils.Plg.inp_mtx_plg}")
         utils.connect_attr(f"{MM_iklimbRt}{utils.Plg.mtx_sum_plg}", f"{BM_ik}{utils.Plg.target_mtx[0]}")
-        utils.connect_attr(f"{ik_ctrl_target}.{follow_attr}", f"{BM_ik}.target[0].translateWeight")
-        utils.connect_attr(f"{ik_ctrl_target}.{follow_attr}", f"{BM_ik}.target[0].rotateWeight")
-        utils.connect_attr(f"{BM_ik}{utils.Plg.out_mtx_plg}", f"{ik_ctrl_target}{utils.Plg.opm_plg}")
+        utils.connect_attr(f"{ik_ctrl_pv}.{follow_attr}", f"{BM_ik}.target[0].translateWeight")
+        utils.connect_attr(f"{ik_ctrl_pv}.{follow_attr}", f"{BM_ik}.target[0].rotateWeight")
+        utils.connect_attr(f"{BM_ik}{utils.Plg.out_mtx_plg}", f"{ik_ctrl_pv}{utils.Plg.opm_plg}")
 
 
     def return_external_ik_control(self, hook_mtx_plg):
@@ -373,157 +397,246 @@ class ModuleBP:
         else:
             return None
 
+    
+    class cls_PolveVectorControlSetup():
+        def __init__(self, data_manager, inputs_grp, pv_jnt, target_index, ik_ctrl_list, ik_ctrl_grp, ctrl_external):
+            self.dm:module_data_manager.ModuleDataManager = data_manager 
+            ik_ctrl_pv = self.wire_pv_control(inputs_grp, target_index, ik_ctrl_list, ctrl_external)
+            self.wire_pv_reference_curve(ik_ctrl_pv, pv_jnt, ik_ctrl_grp)
+            
+    
+        def wire_pv_control(self, inputs_grp, target_index, ik_ctrl_list, ctrl_external):
+            '''
+            Call the functions that ultimatly creates the utility nodes 
+            that drive the rig setup for the pole vector  control. 
+            '''            
+            # initialise lists to track blend matrix connections.
+            attr_connections = []
+            blend_targets = []
+            
+            # get the names. 
+            ik_ctrl_pv = self._get_pv_control_name(ik_ctrl_list, target_index)
+            ik_ctrl_end = self._get_end_ik_control_name(ik_ctrl_list)  
+            if ctrl_external is not None:
+                ext_fol_nm = self._external_hook_name(ctrl_external)    
 
-    def wire_ik_ctrl_pv(self, inputs_grp, target_index, ik_ctrl_list, ctrl_external_fol):
-        '''
-        # Description:
-            Positions & wires the follow swapping of the pv ctrl too
-        # Args:
-            inputs_grp (string): Group for input data for this module.
-            ik_ctrl_list (list): Contains 4 ik control names.
-            ctrl_external_fol (string): Name of Ext modules top ik control.
-        # Returns: N/A 
-        '''
-        #establish the target control:
-        ik_ctrl_target = ik_ctrl_list[target_index]
-        ik_tgt_nm = ik_ctrl_target.split('_')[-3]
-        print(f"pv ik_tgt_nm = `{ik_tgt_nm}`")
+            # Create & set the attribute on the pv control for follow options.
+            if ctrl_external is not None: # add this atr first for visual use. 
+                self._external_attribute(ext_fol_nm, ik_ctrl_pv, attr_connections)
+            self._ikEnd_attribute(ik_ctrl_end, ik_ctrl_pv, attr_connections)
+            
+            # Create the multMatrix setup.           
+            MM_pvBase = self._base_multMatrix_setup(inputs_grp, target_index)
+            MM_pvEndIk = self._ikEnd_multMatrix_setup(ik_ctrl_pv, ik_ctrl_end, blend_targets)
+            if ctrl_external is not None:
+                self._external_multMatrix_setup(inputs_grp, ik_ctrl_pv, ext_fol_nm, 
+                                                ctrl_external, blend_targets)
+            
+            # Create & wire the blendMatrix setup
+            self._blendMatrix_setup(
+                ctrl_external, MM_pvBase, ik_ctrl_pv, attr_connections, blend_targets
+                )
+            
+            return ik_ctrl_pv
+                
         
-        # end ik control name
-        end_ik_ctrl_name = ik_ctrl_list[-1]
-        end_fol_atr = f"Follow_ik_{end_ik_ctrl_name.split('_')[-3]}"
-        print(f"pv end_fol_atr = `{end_fol_atr}`")
+        def wire_pv_reference_curve(self, ik_ctrl_pv, pv_jnt, ik_ctrl_grp):
+            '''
+            # Description:
+                Create and wire up an unselectable reference curve from the 
+                pv joint to the ctrl_elbow 
+            # Args:
+            # Returns: N/A
+            '''
+            print("running `wire_pv_reference_curve()`")
+            # build control
+            ref_curve = f"crv_ik_{self.dm.mdl_nm}_ref_{self.dm.unique_id}_{self.dm.side}"
+            cmds.curve(n=ref_curve, d=1, 
+                    p=[(0, 0, 0), (0, 0, 3)], 
+                    k=[0, 1])
+            cmds.parent(ref_curve, ik_ctrl_grp)
+            cmds.setAttr(f"{ref_curve}{utils.Plg.ovrride_plg}", 1)
+            cmds.setAttr(f"{ref_curve}{utils.Plg.dispTyp_plg}", 2)
+            
+            ref_curve_shape = cmds.listRelatives(ref_curve, s=1)[0]
 
-        # base node setup
-        MM_pvBase = f"MM_ikPv_{self.dm.mdl_nm}_base_{self.dm.unique_id}_{self.dm.side}"
-        BM_pv = f"BM_ikPv_{self.dm.mdl_nm}_blend_{self.dm.unique_id}_{self.dm.side}"
-        utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvBase)
-        utils.cr_node_if_not_exists(1, 'blendMatrix', BM_pv, {
-            "target[0].scaleWeight":0, 
-            "target[0].shearWeight":0
-        })
+            # cr util nodes
+            pmm_ctrl = f"PMM_Crv0_{self.dm.mdl_nm}_{ik_ctrl_pv}_{self.dm.unique_id}_{self.dm.side}"
+            pmm_jnt = f"PMM_Crv1_{self.dm.mdl_nm}_{pv_jnt}_{self.dm.unique_id}_{self.dm.side}"
+            utils.cr_node_if_not_exists(1, 'pointMatrixMult', pmm_ctrl)
+            utils.cr_node_if_not_exists(1, 'pointMatrixMult', pmm_jnt)
+            
+            utils.connect_attr(f"{ik_ctrl_pv}{utils.Plg.wld_mtx_plg}", f"{pmm_ctrl}{utils.Plg.inMtx_plg}")
+            utils.connect_attr(f"{pv_jnt}{utils.Plg.wld_mtx_plg}", f"{pmm_jnt}{utils.Plg.inMtx_plg}")
+            utils.connect_attr(f"{pmm_ctrl}{utils.Plg.output_plg}", f"{ref_curve_shape}.controlPoints[0]")
+            utils.connect_attr(f"{pmm_jnt}{utils.Plg.output_plg}", f"{ref_curve_shape}.controlPoints[1]")
+
+          
+        def _get_pv_control_name(self, ik_ctrl_list, target_index):
+            ik_ctrl_pv = ik_ctrl_list[target_index]
+            return ik_ctrl_pv
         
-        # setup base amtrix, MM_pvBase
-        utils.set_transformation_matrix(list(self.dm.ik_pos_dict.values())[target_index], list(self.dm.ik_rot_dict.values())[target_index], f"{MM_pvBase}{utils.Plg.mtx_ins[0]}")         
-        utils.connect_attr(f"{inputs_grp}.base_mtx", f"{MM_pvBase}{utils.Plg.mtx_ins[1]}")
-
-        # setup end ik matrix
-        MM_pvEndIk = f"MM_ikPv_{self.dm.mdl_nm}_EndIkCtrl_{self.dm.unique_id}_{self.dm.side}"
-        utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvEndIk)
+            
+        def _get_end_ik_control_name(self, ik_ctrl_list):
+            ik_ctrl_end = ik_ctrl_list[-1]
+            return ik_ctrl_end
         
-        pvEnd_local_object = f"temp_loc_pvEnd{ik_ctrl_target}"
-        cmds.spaceLocator(n=pvEnd_local_object)
-        cmds.xform(pvEnd_local_object, t=self.dm.ik_pos_dict[ik_ctrl_target], ws=1)
-        cmds.xform(pvEnd_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_target], ws=1)
-        cmds.parent(pvEnd_local_object, end_ik_ctrl_name)
-        get_End_local_matrix = cmds.getAttr(f"{pvEnd_local_object}.matrix")
-        cmds.setAttr(f"{MM_pvEndIk}{utils.Plg.mtx_ins[0]}", *get_End_local_matrix, type="matrix")    
-        utils.connect_attr(f"{end_ik_ctrl_name}{utils.Plg.wld_mtx_plg}", f"{MM_pvEndIk}{utils.Plg.mtx_ins[1]}")
-        cmds.delete(pvEnd_local_object)
-
-        # initialise lists to track blend matrix connections
-        blend_targets = []
-        attr_connections = []
-
-        # handle external follow matrix node
-        if ctrl_external_fol is not None:
-            ext_fol_split = ctrl_external_fol.split('_')[2:-2]
+        
+        def _external_hook_name(self, ctrl_external):
+            ext_fol_split = ctrl_external.split('_')[2:-2]
             ext_fol_nm = "_".join(ext_fol_split)
-            print(f"ext ctrl name = {ctrl_external_fol}")
+            print(f"ext ctrl name = {ctrl_external}")
             print(f"pv ext_fol_nm = `{ext_fol_nm}`")
-
-            # cr external follow matrix node
-            MM_pvExterernal = f"MM_ikPv_{self.dm.mdl_nm}_{ext_fol_nm}Hook_{self.dm.unique_id}_{self.dm.side}"
-            utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvExterernal)
-
-            # setup external matrix
-            pvExt_local_object = f"temp_loc_Ext{ik_ctrl_target}"
-            cmds.spaceLocator(n=pvExt_local_object)
-            cmds.xform(pvExt_local_object, t=self.dm.ik_pos_dict[ik_ctrl_target], ws=1)
-            cmds.xform(pvExt_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_target], ws=1)
-            cmds.parent(pvExt_local_object, ctrl_external_fol)
-            get_Ext_local_matrix = cmds.getAttr(f"{pvExt_local_object}{utils.Plg.wld_mtx_plg}")
-            cmds.setAttr(f"{MM_pvExterernal}{utils.Plg.mtx_ins[0]}", *get_Ext_local_matrix, type="matrix") 
-            utils.connect_attr(f"{inputs_grp}.hook_mtx", f"{MM_pvExterernal}{utils.Plg.mtx_ins[1]}")
-            cmds.delete(pvExt_local_object)
-
-            # Add external follow to blend targets
-            blend_targets.append((MM_pvExterernal, 0))
-
-            # cr and add external follow attribute
+            
+            return ext_fol_nm
+                
+          
+        def _ikEnd_attribute(self, ik_ctrl_end, ik_ctrl_pv, attr_connections):
+            '''
+            Create the attribute name and add it to the pv control.
+            '''
+            end_fol_atr = f"Follow_ik_{ik_ctrl_end.split('_')[-3]}"
+            utils.add_locked_attrib(ik_ctrl_pv, ["Follows"])
+            utils.add_float_attrib(ik_ctrl_pv, [end_fol_atr], [0.0, 1.0], True)
+            
+            attr_connections.append((end_fol_atr, 1))
+            
+        
+        def _external_attribute(self, ext_fol_nm, ik_ctrl_pv, attr_connections):
+            '''
+            Create the attribute name and add it to the pv control.
+            '''
             ext_fol_atr = f"Follow_{ext_fol_nm}"
-            utils.add_locked_attrib(ik_ctrl_target, ["Follows"])
-            utils.add_float_attrib(ik_ctrl_target, [ext_fol_atr], [0.0, 1.0], True)
+            utils.add_locked_attrib(ik_ctrl_pv, ["Follows"])
+            utils.add_float_attrib(ik_ctrl_pv, [ext_fol_atr], [0.0, 1.0], True)
+            
             attr_connections.append((ext_fol_atr, 0))
-
-            print(f"pv ext_fol_atr = `{ext_fol_atr}`")
-        else:
-            print(f"No external follow control provided (aka None), skipping externa follow setup")
-
-        # always add end IK follow attributes and blend target
-        utils.add_locked_attrib(ik_ctrl_target, ["Follows"])
-        utils.add_float_attrib(ik_ctrl_target, [end_fol_atr], [0.0, 1.0], True)
-        blend_targets.append((MM_pvEndIk, 1))
-        attr_connections.append((end_fol_atr, 1))
-
-        # setup blend matrix connections
-        utils.connect_attr(f"{MM_pvBase}{utils.Plg.mtx_sum_plg}", f"{BM_pv}{utils.Plg.inp_mtx_plg}")
         
-        # connect all blend targets
-        for mm_node, target_index in blend_targets:
+
+        def _base_multMatrix_setup(self, inputs_grp, target_index):
+            '''
+            Ceate the module's input group base multMatrix node & wire/ 
+            it's incoming plugs. 
+            '''
+            MM_pvBase = f"MM_ikPv_{self.dm.mdl_nm}_base_{self.dm.unique_id}_{self.dm.side}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvBase)
+            
+            utils.set_transformation_matrix(
+                list(self.dm.ik_pos_dict.values())[target_index], 
+                list(self.dm.ik_rot_dict.values())[target_index], 
+                f"{MM_pvBase}{utils.Plg.mtx_ins[0]}"
+                )         
             utils.connect_attr(
-                f"{mm_node}{utils.Plg.mtx_sum_plg}", 
-                f"{BM_pv}{utils.Plg.target_mtx[target_index]}"
-            )
+                f"{inputs_grp}.base_mtx", 
+                f"{MM_pvBase}{utils.Plg.mtx_ins[1]}"
+                )
+            
+            return MM_pvBase
 
-        # connect all attrib weights
-        for attr_name, target_index in attr_connections:
+        
+        def _ikEnd_multMatrix_setup(self, ik_ctrl_pv, ik_ctrl_end, blend_targets):
+            '''
+            Ceate the end ik control multMatrix node & wire it's incoming
+            plugs. 
+            '''
+            MM_pvEndIk = f"MM_ikPv_{self.dm.mdl_nm}_EndIkCtrl_{self.dm.unique_id}_{self.dm.side}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvEndIk)
+            
+            pvEnd_local_object = f"temp_loc_pvEnd{ik_ctrl_pv}"
+            cmds.spaceLocator(n=pvEnd_local_object)
+            cmds.xform(pvEnd_local_object, t=self.dm.ik_pos_dict[ik_ctrl_pv], ws=1)
+            cmds.xform(pvEnd_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_pv], ws=1)
+            cmds.parent(pvEnd_local_object, ik_ctrl_end)
+            get_End_local_matrix = cmds.getAttr(f"{pvEnd_local_object}.matrix")
+            cmds.setAttr(f"{MM_pvEndIk}{utils.Plg.mtx_ins[0]}", *get_End_local_matrix, type="matrix")    
+            utils.connect_attr(f"{ik_ctrl_end}{utils.Plg.wld_mtx_plg}", f"{MM_pvEndIk}{utils.Plg.mtx_ins[1]}")
+            cmds.delete(pvEnd_local_object)
+            
+            blend_targets.append((MM_pvEndIk, 1))
+            
+            return MM_pvEndIk
+        
+        
+        def _external_multMatrix_setup(self, inputs_grp, ik_ctrl_pv, 
+                                                   ext_fol_nm, ctrl_external, 
+                                                   blend_targets):
+            '''
+            Ceate the end external hook multMatrix node & wire it's incoming
+            plugs.
+            ''' 
+            # cr external follow matrix node
+            MM_pvExternal = f"MM_ikPv_{self.dm.mdl_nm}_{ext_fol_nm}Hook_{self.dm.unique_id}_{self.dm.side}"
+            utils.cr_node_if_not_exists(1, 'multMatrix', MM_pvExternal)
+            
+            # setup external matrix
+            pvExt_local_object = f"temp_loc_Ext{ik_ctrl_pv}"
+            cmds.spaceLocator(n=pvExt_local_object)
+            cmds.xform(pvExt_local_object, t=self.dm.ik_pos_dict[ik_ctrl_pv], ws=1)
+            cmds.xform(pvExt_local_object, rotation=self.dm.ik_rot_dict[ik_ctrl_pv], ws=1)
+            cmds.parent(pvExt_local_object, ctrl_external)
+            get_Ext_local_matrix = cmds.getAttr(f"{pvExt_local_object}{utils.Plg.wld_mtx_plg}")
+            cmds.setAttr(f"{MM_pvExternal}{utils.Plg.mtx_ins[0]}", *get_Ext_local_matrix, type="matrix") 
+            utils.connect_attr(f"{inputs_grp}.hook_mtx", f"{MM_pvExternal}{utils.Plg.mtx_ins[1]}")
+            cmds.delete(pvExt_local_object)
+            
+            # Add external follow to blend targets
+            blend_targets.append((MM_pvExternal, 0))
+            
+            return MM_pvExternal
+        
+        
+        def _blendMatrix_setup(self, 
+                        ctrl_external, MM_pvBase, ik_ctrl_pv, 
+                        attr_connections, blend_targets):
+            '''
+            Create & wire the blendMatrix setup:
+                - External hook's mtx in tartet[0], weight wire to external atr. 
+                - ikEnd control's mtx in tartet[1], weight wire to ikEnd atr. 
+                (There only needs to be a single blendmatrix node for maya 
+                2022 etc. It's jsut the attributes on the node that are 
+                being used that are swapped) 
+            '''
+            BM_pv = f"BM_ikPv_{self.dm.mdl_nm}_blend_{self.dm.unique_id}_{self.dm.side}"
+            utils.cr_node_if_not_exists(
+                1, 
+                'blendMatrix', 
+                BM_pv, 
+                {
+                "target[0].scaleWeight":0, 
+                "target[0].shearWeight":0,
+                "target[1].scaleWeight":0, 
+                "target[1].shearWeight":0
+                })
+            
+            # setup blend matrix connections
             utils.connect_attr(
-                f"{ik_ctrl_target}.{attr_name}", 
-                f"{BM_pv}.target[{target_index}].translateWeight"
-            )
+                f"{MM_pvBase}{utils.Plg.mtx_sum_plg}", 
+                f"{BM_pv}{utils.Plg.inp_mtx_plg}"
+                )
+            
+            # connect all blend targets
+            for mm_node, target_index in blend_targets:
+                utils.connect_attr(
+                    f"{mm_node}{utils.Plg.mtx_sum_plg}", 
+                    f"{BM_pv}{utils.Plg.target_mtx[target_index]}"
+                )
+            
+            # connect all attrib weights
+            for attr_name, target_index in attr_connections:
+                utils.connect_attr(
+                    f"{ik_ctrl_pv}.{attr_name}", 
+                    f"{BM_pv}.target[{target_index}].weight"
+                )
+            
+            # alter the weights of the blend node's target[0] to handle external follow's exclusion.
+            if ctrl_external is None:
+                cmds.setAttr(f"{BM_pv}.target[0].weight", 0)
+            
+            # Connect the BM output to the pv control's opm   
             utils.connect_attr(
-                f"{ik_ctrl_target}.{attr_name}", 
-                f"{BM_pv}.target[{target_index}].rotateWeight"
-            )
-        
-        # alter the weights of the blend node's target[0] to handle external follow's exclusion.
-        if ctrl_external_fol is None:
-            cmds.setAttr(f"{BM_pv}.target[0].translateWeight", 0)
-            cmds.setAttr(f"{BM_pv}.target[0].rotateWeight", 0)
-
-        # output plug
-        utils.connect_attr(f"{BM_pv}{utils.Plg.out_mtx_plg}", f"{ik_ctrl_target}{utils.Plg.opm_plg}")        
-
-
-    def wire_pv_reference_curve(self, pv_ctrl, pv_jnt, ik_ctrl_grp):
-        '''
-        # Description:
-            Create and wire a reference curve to from the jnt_elbow to the ctrl_elbow 
-        # Args:
-        # Returns: N/A
-        '''
-        # build control
-        ref_curve = f"crv_ik_{self.dm.mdl_nm}_ref_{self.dm.unique_id}_{self.dm.side}"
-        cmds.curve(n=ref_curve, d=1, 
-                   p=[(0, 0, 0), (0, 0, 3)], 
-                   k=[0, 1])
-        cmds.parent(ref_curve, ik_ctrl_grp)
-        cmds.setAttr(f"{ref_curve}{utils.Plg.ovrride_plg}", 1)
-        cmds.setAttr(f"{ref_curve}{utils.Plg.dispTyp_plg}", 2)
-        
-        ref_curve_shape = cmds.listRelatives(ref_curve, s=1)[0]
-
-        # cr util nodes
-        pmm_ctrl = f"PMM_Crv0_{self.dm.mdl_nm}_{pv_ctrl}_{self.dm.unique_id}_{self.dm.side}"
-        pmm_jnt = f"PMM_Crv1_{self.dm.mdl_nm}_{pv_jnt}_{self.dm.unique_id}_{self.dm.side}"
-        utils.cr_node_if_not_exists(1, 'pointMatrixMult', pmm_ctrl)
-        utils.cr_node_if_not_exists(1, 'pointMatrixMult', pmm_jnt)
-        
-        utils.connect_attr(f"{pv_ctrl}{utils.Plg.wld_mtx_plg}", f"{pmm_ctrl}{utils.Plg.inMtx_plg}")
-        utils.connect_attr(f"{pv_jnt}{utils.Plg.wld_mtx_plg}", f"{pmm_jnt}{utils.Plg.inMtx_plg}")
-        utils.connect_attr(f"{pmm_ctrl}{utils.Plg.output_plg}", f"{ref_curve_shape}.controlPoints[0]")
-        utils.connect_attr(f"{pmm_jnt}{utils.Plg.output_plg}", f"{ref_curve_shape}.controlPoints[1]")
+                f"{BM_pv}{utils.Plg.out_mtx_plg}", 
+                f"{ik_ctrl_pv}{utils.Plg.opm_plg}"
+                )
 
 
     # shaper operations

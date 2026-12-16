@@ -245,8 +245,12 @@ class SystemBipedArm:
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_wristBase)
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_armRootIk)
         utils.cr_node_if_not_exists(1, 'blendMatrix', BM_wristIk, 
-                                    {"target[0].scaleWeight":0, 
-                                     "target[0].shearWeight":0})
+                                    {
+                                    f"target[0].scaleWeight":0,
+                                    f"target[0].shearWeight":0,
+                                    f"target[0].rotateWeight":1,
+                                    f"target[0].translateWeight":1
+                                    })
         
         # MM_Base
         utils.set_transformation_matrix(list(self.dm.ik_pos_dict.values())[-1], list(self.dm.ik_rot_dict.values())[-1], f"{MM_wristBase}{utils.Plg.mtx_ins[0]}")         
@@ -267,13 +271,11 @@ class SystemBipedArm:
         # BM_wristIK
         utils.connect_attr(f"{MM_wristBase}{utils.Plg.mtx_sum_plg}", f"{BM_wristIk}{utils.Plg.inp_mtx_plg}")
         utils.connect_attr(f"{MM_armRootIk}{utils.Plg.mtx_sum_plg}", f"{BM_wristIk}{utils.Plg.target_mtx[0]}")
-        utils.connect_attr(f"{ik_ctrl_target}.Follow_Arm", f"{BM_wristIk}.target[0].translateWeight")
-        utils.connect_attr(f"{ik_ctrl_target}.Follow_Arm", f"{BM_wristIk}.target[0].rotateWeight")
+        # utils.connect_attr(f"{ik_ctrl_target}.Follow_Arm", f"{BM_wristIk}.target[0].translateWeight")
+        # utils.connect_attr(f"{ik_ctrl_target}.Follow_Arm", f"{BM_wristIk}.target[0].rotateWeight")
+        utils.connect_attr(f"{ik_ctrl_target}.Follow_Arm", f"{BM_wristIk}.target[0].weight")
         utils.connect_attr(f"{BM_wristIk}{utils.Plg.out_mtx_plg}", f"{ik_ctrl_target}{utils.Plg.opm_plg}")
         
-
-    # wire_ik_ctrl_pv is called.
-    
   
     def wire_ik_logic_elements(self, input_grp, logic_jnt_list, ik_ctrl_list, d_shld_wrist, d_shld_elb, d_elb_wrist):
         '''
@@ -369,9 +371,9 @@ class SystemBipedArm:
             # pv.Pin_Arm > bc.blender
         utils.connect_attr(f"{ik_ctrl_list[2]}.Pin_Arm", f"{bc_pin_limb}{utils.Plg.blndr_plg}")
 
-        # Initalise ik stretch logic
-        fm_up_fkStretch = f"FM_upFkStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
-        fm_low_fkStretch = f"FM_lowFkStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+        # # Initalise ik stretch logic
+        # fm_up_fkStretch = f"FM_upFkStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+        # fm_low_fkStretch = f"FM_lowFkStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
         fm_up_fkStretchGlobal = f"FM_upFkStretchGlobalMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
         fm_low_fkStretchGlobal = f"FM_lowFkStretchGlobalMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
         bc_ikfk_stretch = f"BC_ikfkStretch_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
@@ -379,9 +381,15 @@ class SystemBipedArm:
             utils.cr_node_if_not_exists(1, "floatMath", fm_mult_nm, {"operation":2})
         utils.cr_node_if_not_exists(1, "blendColors", bc_ikfk_stretch, {"blender":1})
         
+        fm_up_Stretch = f"FM_upStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+        fm_low_Stretch = f"FM_lowStretchMult_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+        utils.cr_node_if_not_exists(1, "floatMath", fm_up_Stretch, {"operation":2, "floatA":d_shld_elb, "floatB":1})
+        utils.cr_node_if_not_exists(1, "floatMath", fm_low_Stretch, {"operation":2, "floatA":d_elb_wrist})
+        
+        
             # fm_up/low_fkStretch.out_flt > fm_up/low_global.flt_A
-        utils.connect_attr(f"{fm_up_fkStretch}{utils.Plg.out_flt}", f"{fm_up_fkStretchGlobal}{utils.Plg.flt_A}")
-        utils.connect_attr(f"{fm_low_fkStretch}{utils.Plg.out_flt}", f"{fm_low_fkStretchGlobal}{utils.Plg.flt_A}")
+        utils.connect_attr(f"{fm_up_Stretch}{utils.Plg.out_flt}", f"{fm_up_fkStretchGlobal}{utils.Plg.flt_A}")
+        utils.connect_attr(f"{fm_low_Stretch}{utils.Plg.out_flt}", f"{fm_low_fkStretchGlobal}{utils.Plg.flt_A}")
         
             # input_grp.globalScale > fm_up/low_global.flt_B
         utils.connect_attr(f"{input_grp}.{self.dm.global_scale_attr}", f"{fm_up_fkStretchGlobal}{utils.Plg.flt_B}")
@@ -441,7 +449,7 @@ class SystemBipedArm:
         '''
         # Description:
             Drive the 'skn_jnt_wrist', blending between 'ik wrist ctrl' & 'fk_wrist ctrl'.
-            adding special follow ikfk attributes on the skn joint that drive the blending!  
+            adding special follow ikfk attributes on the skn joint that drive the blending!
         # Arguments:
             skn_jnt_wrist (string): Name of the wrist skin joint.
             logic_jnt_list (list): list of arm logic joints. 
@@ -505,18 +513,238 @@ class SystemBipedArm:
         utils.connect_attr(f"{dm_rot_ctrl_wrist}{utils.Plg.outR_plug}", f"{cm_ctrl_wrist}{utils.Plg.inputR_plug}")
         utils.connect_attr(f"{cm_ctrl_wrist}{utils.Plg.out_mtx_plg}", f"{mm_ctrlIk_wrist}{utils.Plg.mtx_ins[1]}")
         
-        # utils.connect_attr(f"{ik_ctrl_list[-1]}{utils.Plg.wld_mtx_plg}", f"{mm_ctrlIk_wrist}{utils.Plg.mtx_ins[1]}")
 
         #> bm_skn_wrist
         utils.connect_attr(f"{mm_logic_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.inp_mtx_plg}")
         utils.connect_attr(f"{mm_ctrlFk_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.target_mtx[0]}")
         utils.connect_attr(f"{mm_ctrlIk_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.target_mtx[1]}")
-        utils.connect_attr(skn_jnt_wrist_fk_plg, f"{bm_skn_wrist}.target[0].rotateWeight")
-        utils.connect_attr(skn_jnt_wrist_ik_plg, f"{bm_skn_wrist}.target[1].translateWeight")
-        utils.connect_attr(skn_jnt_wrist_ik_plg, f"{bm_skn_wrist}.target[1].rotateWeight")
+
+        utils.connect_attr(skn_jnt_wrist_fk_plg, f"{bm_skn_wrist}.target[0].weight")
+        
+        utils.connect_attr(skn_jnt_wrist_ik_plg, f"{bm_skn_wrist}.target[1].weight")
+        
         utils.connect_attr(f"{bm_skn_wrist}{utils.Plg.out_mtx_plg}", f"{skn_jnt_wrist}{utils.Plg.opm_plg}")
         
         return skn_jnt_wrist_ik_plg, skn_jnt_wrist_fk_plg
+    
+    
+        # Class version of `wire_ctrl_ik_wrist()`:
+    class cls_wire_jnt_skn_wristt():
+        def __init__(self, data_manager, skn_jnt_wrist, logic_jnt_list, 
+                     fk_ctrl_list, ik_ctrl_list, orient_end=True):
+            self.dm:module_data_manager.ModuleDataManager = data_manager 
+            
+            
+            '''
+            *The node setup, up to the BM node is the same between the 
+            old setup & the new "orient_to_wrist". Things differ after & 
+            what the BM node drives.
+            '''
+            cmds.setAttr(f"{skn_jnt_wrist}.radius", 2)
+            
+            self.skn_jnt_wrist_ik_plg, self.skn_jnt_wrist_fk_plg = self.add_attribute_to_skin_joint(skn_jnt_wrist)
+            mm_logic_wrist, bm_skn_wrist = self.wire_BM_to_sknWrist_joint_setup(skn_jnt_wrist, logic_jnt_list, fk_ctrl_list, ik_ctrl_list)
+            
+            if orient_end:
+                bm_orient_blender = self.wire_orient_to_end_setup(skn_jnt_wrist, ik_ctrl_list, logic_jnt_list, mm_logic_wrist, bm_skn_wrist)
+                self.connect_BM_to_wrist(bm_orient_blender, skn_jnt_wrist)
+            else:
+                self.connect_BM_to_wrist(bm_skn_wrist, skn_jnt_wrist)
+        
+        
+        def return_skin_joint_ikfk_attributes(self):
+            ''' 
+            These attributes need to be accessed outside of the class
+            '''
+            return self.skn_jnt_wrist_ik_plg, self.skn_jnt_wrist_fk_plg
+            
+            
+        def add_attribute_to_skin_joint(self, skn_jnt_wrist):
+            ''' 
+            Add two attributes to the skin joint for the `module 
+            setting control` to drive the ikfkswitcing. The outputs of 
+            these attribute's drive the final BM that drives the skin 
+            joint itself. 
+            '''
+            utils.add_locked_attrib(skn_jnt_wrist, ["Follows"])
+            fk_attr = f"Follow_FK_Wrist_{self.dm.mdl_nm}_{self.dm.unique_id}_Rot"
+            ik_attr = f"Follow_IK_Wrist_{self.dm.mdl_nm}_{self.dm.unique_id}"
+            skn_jnt_wrist_ik_plg = f"{skn_jnt_wrist}.{ik_attr}"
+            skn_jnt_wrist_fk_plg = f"{skn_jnt_wrist}.{fk_attr}"
+            
+            utils.add_float_attrib(skn_jnt_wrist, [fk_attr], [0.0, 1.0], True)
+            utils.add_float_attrib(skn_jnt_wrist, [ik_attr], [0.0, 1.0], True)
+            cmds.setAttr(skn_jnt_wrist_fk_plg, 0)
+            cmds.setAttr(skn_jnt_wrist_ik_plg, 1)
+            
+            return skn_jnt_wrist_ik_plg, skn_jnt_wrist_fk_plg
+            
+        
+        def wire_BM_to_sknWrist_joint_setup(
+            self, skn_jnt_wrist, logic_jnt_list, fk_ctrl_list, ik_ctrl_list
+            ):
+            '''
+            Drive the 'skn_jnt_wrist', blending between 'ik wrist ctrl' 
+            & 'fk_wrist ctrl'. Using follow ikfk attributes on the skn joint 
+            that drive the blending!
+            '''
+            # self._BM_node_creation()
+            mm_logic_wrist = f"MM_sknWrist_{logic_jnt_list[-1]}"
+            mm_ctrlFk_wrist = f"MM_sknWrist_{fk_ctrl_list[-1]}"
+            mm_ctrlIk_wrist = f"MM_sknWrist_{ik_ctrl_list[-1]}"
+            bm_skn_wrist = f"BM_sknWrist_{skn_jnt_wrist}"
+            for mm_name in [mm_logic_wrist, mm_ctrlFk_wrist, mm_ctrlIk_wrist]:
+                utils.cr_node_if_not_exists(1, 'multMatrix', mm_name)
+            utils.cr_node_if_not_exists(1, 'blendMatrix', bm_skn_wrist, 
+                                        {"target[0].scaleWeight":0,
+                                            "target[0].translateWeight":0, 
+                                            "target[0].shearWeight":0,
+                                            "target[1].scaleWeight":0, 
+                                            "target[1].shearWeight":0})
+            
+            # Taking a data type form two objects each to combine into a matrix for 'mm_ctrlIk_wrist'
+            dm_trans_logic_wrist = f"DM_trans_{logic_jnt_list[-1]}"
+            dm_rot_ctrl_wrist = f"DM_rot_{ik_ctrl_list[-1]}"
+            cm_ctrl_wrist = f"CM_{ik_ctrl_list[-1]}"
+            utils.cr_node_if_not_exists(0, 'decomposeMatrix', dm_trans_logic_wrist)
+            utils.cr_node_if_not_exists(0, 'decomposeMatrix', dm_rot_ctrl_wrist)
+            utils.cr_node_if_not_exists(0, 'composeMatrix', cm_ctrl_wrist)
+            
+            # > mm_logic_wrist
+            utils.set_transformation_matrix([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], f"{mm_logic_wrist}{utils.Plg.mtx_ins[0]}")         
+            utils.connect_attr(f"{logic_jnt_list[-1]}{utils.Plg.wld_mtx_plg}", f"{mm_logic_wrist}{utils.Plg.mtx_ins[1]}")
+    
+            # > mm_ctrlFk_wrist
+            utils.set_transformation_matrix([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], f"{mm_ctrlFk_wrist}{utils.Plg.mtx_ins[0]}")
+            cmds.select(mm_ctrlFk_wrist)
+            print(f"{fk_ctrl_list[-1]}{utils.Plg.wld_mtx_plg}", f"{mm_ctrlFk_wrist}{utils.Plg.mtx_ins[1]}")    
+            utils.connect_attr(f"{fk_ctrl_list[-1]}{utils.Plg.wld_mtx_plg}", f"{mm_ctrlFk_wrist}{utils.Plg.mtx_ins[1]}")
+    
+            # > mm_ctrlIk_wrist
+            utils.set_transformation_matrix([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], f"{mm_ctrlIk_wrist}{utils.Plg.mtx_ins[0]}") 
+                # > dm_trans_logic_wrist
+            utils.connect_attr(f"{logic_jnt_list[-1]}{utils.Plg.wld_mtx_plg}", f"{dm_trans_logic_wrist}{utils.Plg.inp_mtx_plg}")
+                # > dm_rot_ctrl_wrist
+            utils.connect_attr(f"{ik_ctrl_list[-1]}{utils.Plg.wld_mtx_plg}", f"{dm_rot_ctrl_wrist}{utils.Plg.inp_mtx_plg}")
+                # > cm_ctrl_wrist
+            utils.connect_attr(f"{dm_trans_logic_wrist}{utils.Plg.outT_plug}", f"{cm_ctrl_wrist}{utils.Plg.inputT_plug}")
+            utils.connect_attr(f"{dm_rot_ctrl_wrist}{utils.Plg.outR_plug}", f"{cm_ctrl_wrist}{utils.Plg.inputR_plug}")
+            utils.connect_attr(f"{cm_ctrl_wrist}{utils.Plg.out_mtx_plg}", f"{mm_ctrlIk_wrist}{utils.Plg.mtx_ins[1]}")
+            
+            #> bm_skn_wrist
+            utils.connect_attr(f"{mm_logic_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.inp_mtx_plg}")
+            utils.connect_attr(f"{mm_ctrlFk_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.target_mtx[0]}")
+            utils.connect_attr(f"{mm_ctrlIk_wrist}{utils.Plg.mtx_sum_plg}", f"{bm_skn_wrist}{utils.Plg.target_mtx[1]}")
+    
+            utils.connect_attr(self.skn_jnt_wrist_fk_plg, f"{bm_skn_wrist}.target[0].weight")
+            
+            utils.connect_attr(self.skn_jnt_wrist_ik_plg, f"{bm_skn_wrist}.target[1].weight")
+            
+            return mm_logic_wrist, bm_skn_wrist
+    
+    
+        def wire_orient_to_end_setup(self, skn_jnt_wrist, ik_ctrl_list, logic_jnt_list, mm_logic_wrist, bm_skn_wrist):
+            '''
+            using a new control, be able to switch between the end skin 
+            joint following the orientation of the ik control or the arm.
+            
+            Desrcibe how the orient control is setup correctly:
+            '''
+            # Name of new orient control
+            orient_control_nm = f"ctrl_ik_{self.dm.mdl_nm}_orient_{self.dm.unique_id}_{self.dm.side}"
+            
+            # The ik end control
+            ik_end_ctl = ik_ctrl_list[-1]
+            # create attribute on the ik end control
+            orient_atr_nm = f"Orient_To_{ik_end_ctl.split('_')[-3]}"
+            utils.add_float_attrib(ik_end_ctl, [orient_atr_nm], [0.0, 1.0], True)
+            ik_end_atr_plug = f"{ik_end_ctl}.{orient_atr_nm}"
+            
+            # initialise the utility nodes:
+                # these drive the orient control properly  
+            pm_BasePos = f"PMtx_basePos_{logic_jnt_list[-1]}"
+            bm_orient = f"BM_orient_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+            mm_orient_ctl = f"MM_offset_{orient_control_nm}"
+            utils.cr_node_if_not_exists(0, 'pickMatrix', pm_BasePos, {"useRotate":0})
+            utils.cr_node_if_not_exists(1, 'blendMatrix', bm_orient, 
+                                        {"target[0].weight":1,
+                                         "target[0].scaleWeight":0,
+                                         "target[0].translateWeight":0,
+                                         "target[0].rotateWeight":1, 
+                                         "target[0].shearWeight":0,})
+            utils.cr_node_if_not_exists(1, 'multMatrix', mm_orient_ctl)
+            
+            # wire the nodes
+                # > PM
+            utils.connect_attr(f"{mm_logic_wrist}{utils.Plg.mtx_sum_plg}", f"{pm_BasePos}{utils.Plg.inp_mtx_plg}")
+            
+                # > BM 
+            utils.connect_attr(f"{pm_BasePos}{utils.Plg.out_mtx_plg}", f"{bm_orient}{utils.Plg.inp_mtx_plg}")
+            print(f"logic_jnt_list[-2] = {logic_jnt_list[-2]}")
+            utils.connect_attr(f"{logic_jnt_list[-2]}{utils.Plg.wld_mtx_plg}", f"{bm_orient}{utils.Plg.target_mtx[0]}")
+            
+                # > MM
+            # ofs between the bm's rot (base) & the logic_jnt_mtx's rot (target)
+            logic_end_rot = self.dm.skel_rot_dict["wrist"]
+            print(f" ¬ logic_end_rot = `{logic_end_rot}`")
+                        
+            # get the BM's output rotation list from the output matrix 
+            temp_bm_locator = f"temp_bm_output_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}"
+            cmds.spaceLocator(n=temp_bm_locator)
+            utils.connect_attr(f"{bm_orient}{utils.Plg.out_mtx_plg}", f"{temp_bm_locator}{utils.Plg.opm_plg}")
+            bm_pos_dict, bm_rot_dict = utils.get_selection_trans_rots_dictionary([temp_bm_locator])
+            cmds.delete(temp_bm_locator)
+            # bm_output_rot = bm_rot_dict[temp_bm_locator]
+            print(f" ¬¬ bm_output_rot = `{bm_rot_dict[temp_bm_locator]}`")
+            
+            # Now get the offset 
+            orient_rot_ofs_ls= utils.calculate_matrix_offset(bm_rot_dict[temp_bm_locator], logic_end_rot)
+            print(f" ¬¬ orient_rot_ofs_ls = `{orient_rot_ofs_ls}`")
+                        
+            # turn the transform data to a single matrix (t.b.a to set it)
+            orient_ofs_mtx = utils.trs_to_matrix([0.0, 0.0, 0.0], orient_rot_ofs_ls)
+            
+            # set the MM node's matrixIn's
+            cmds.setAttr(f"{mm_orient_ctl}{utils.Plg.mtx_ins[0]}", *orient_ofs_mtx, type="matrix")   
+            utils.connect_attr(f"{bm_orient}{utils.Plg.out_mtx_plg}", f"{mm_orient_ctl}{utils.Plg.mtx_ins[1]}")
+            
+            # wire to the orient control:
+            utils.connect_attr(f"{mm_orient_ctl}{utils.Plg.mtx_sum_plg}", f"{orient_control_nm}{utils.Plg.opm_plg}")
+            
+            #-------
+            # Blend's the orient to wrist setup & the normal ik wrist BM setup
+            bm_orient_blender = f"BM_orient_ikfkBlender_{skn_jnt_wrist}"
+            utils.cr_node_if_not_exists(1, 'blendMatrix', bm_orient_blender, 
+                                        {"target[0].weight":1,
+                                            "target[0].scaleWeight":0,
+                                            "target[0].translateWeight":0,
+                                            "target[0].rotateWeight":1, 
+                                            "target[0].shearWeight":0,})
+            
+            utils.connect_attr(f"{bm_skn_wrist}{utils.Plg.out_mtx_plg}", f"{bm_orient_blender}{utils.Plg.inp_mtx_plg}")
+            utils.connect_attr(f"{orient_control_nm}{utils.Plg.wld_mtx_plg}", f"{bm_orient_blender}{utils.Plg.target_mtx[0]}")
+                # > target[0].weight
+            utils.connect_attr(ik_end_atr_plug, f"{bm_orient_blender}.target[0].weight")
+                # > envelope
+            utils.connect_attr(self.skn_jnt_wrist_ik_plg, f"{bm_orient_blender}.envelope")
+            
+            return bm_orient_blender
+            
+    
+        def connect_BM_to_wrist(self, bm, skn_jnt_wrist):
+            utils.connect_attr(f"{bm}{utils.Plg.out_mtx_plg}", f"{skn_jnt_wrist}{utils.Plg.opm_plg}")
+    
+
+
+
+        def _BM_node_creation(self):
+            ''' If you think it's useful, split up the operation into 
+            further sub-functions for the standard BM setup '''
+            pass
+            
+            
+    
+    '''----------------------------------------------------------------------'''
     
 
     def wire_mdl_setting_ctrl(self, skn_jnt_wrist):

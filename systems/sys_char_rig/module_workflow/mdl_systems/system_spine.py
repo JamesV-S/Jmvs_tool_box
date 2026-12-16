@@ -260,7 +260,7 @@ class SystemSpine:
             utils.cr_node_if_not_exists(1, 'multMatrix', MM_ik)
             
             BM_Translate = f"BM_T_{mid_ctl}"
-            # the util function handles the BM atr name!
+            # this function handles the different Maya version's BM atr name!
             utils.cr_node_if_not_exists(
                 1, "blendMatrix", BM_Translate,
                 {

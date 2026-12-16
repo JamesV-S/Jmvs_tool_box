@@ -601,23 +601,21 @@ def get_pv_pos_rot(top_obj, pv_obj, end_obj):
 # create_pole_vector("jnt_rig_bipedArm_shoulder_0_L", "jnt_rig_bipedArm_elbow_0_L", "jnt_rig_bipedArm_wrist_0_L")
 
 
-def get_selection_trans_rots_dictionary():
-    selection = cmds.ls(sl=1, type="transform")
-    
+def get_selection_trans_rots_dictionary(selection):
     translation_pos = {}
-    rotation_pos = {}
+    rotation_rot = {}
     
     for sel in selection:
         trans_ls = cmds.xform(sel, q=True, t=True, ws=True)
         rot_ls = cmds.xform(sel, q=True, ro=True, ws=True)
         
         translation_pos[sel] = trans_ls
-        rotation_pos[sel] = rot_ls
+        rotation_rot[sel] = rot_ls
         
     print("Trans_dictionary = ", translation_pos)
-    print("Rots_dictionary = ", rotation_pos)
+    print("Rots_dictionary = ", rotation_rot)
 
-    return translation_pos, rotation_pos
+    return translation_pos, rotation_rot
 
 
 def round_to_even(num: float) -> int:

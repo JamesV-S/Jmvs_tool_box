@@ -104,23 +104,23 @@ class BuildSpine(module_blueprint.ModuleBP, system_spine.SystemSpine):
         self.cls_wire_ik_stretch_setup(self.dm, "StrBw", logic_BWcurve, self.dm.skel_pos_dict, fm_global_BWnode, 
                                    ik_logic_ls, self.dm.ik_ctrl_list, jnt_mid_hold, True)
         
-        # # volume presevation
-        # self.wire_ik_volume_setup("skn", self.dm.skel_pos_dict, input_grp, 
-        #                           cv_info_FWnode, fm_global_FWnode, self.dm.ik_ctrl_list)
+        # volume presevation
+        self.wire_ik_volume_setup("skn", self.dm.skel_pos_dict, input_grp, 
+                                  cv_info_FWnode, fm_global_FWnode, self.dm.ik_ctrl_list)
 
-        # # nonStr matching Str chain
-        # self.nonStr_match_setup(nonstrFw_jnt_chain, strFw_jnt_chain)
-        # self.nonStr_match_setup(nonstrBw_jnt_chain, strBw_jnt_chain)
+        # nonStr matching Str chain
+        self.nonStr_match_setup(nonstrFw_jnt_chain, strFw_jnt_chain)
+        self.nonStr_match_setup(nonstrBw_jnt_chain, strBw_jnt_chain)
 
-        # self.blend_fw_bw_states_to_skin_chain(strFw_jnt_chain, strBw_jnt_chain, strRig_jnt_chain,
-        #                                       nonstrFw_jnt_chain, nonstrBw_jnt_chain, nonStrRig_jnt_chain,
-        #                                       skn_jnt_chain, self.dm.ik_ctrl_list)
+        self.blend_fw_bw_states_to_skin_chain(strFw_jnt_chain, strBw_jnt_chain, strRig_jnt_chain,
+                                              nonstrFw_jnt_chain, nonstrBw_jnt_chain, nonStrRig_jnt_chain,
+                                              skn_jnt_chain, self.dm.ik_ctrl_list)
 
-        # # Phase 3 - Finalising
-        # self.output_group_setup(self.dm.output_hook_mtx_list)
+        # Phase 3 - Finalising
+        self.output_group_setup(self.dm.output_hook_mtx_list)
 
-        # self.group_module(self.dm.mdl_nm, self.dm.unique_id, self.dm.side,
-        #                    input_grp, output_grp, 
-        #                    f"grp_ctrls_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
-        #                    f"grp_joints_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
-        #                    f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")
+        self.group_module(self.dm.mdl_nm, self.dm.unique_id, self.dm.side,
+                           input_grp, output_grp, 
+                           f"grp_ctrls_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
+                           f"grp_joints_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
+                           f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")

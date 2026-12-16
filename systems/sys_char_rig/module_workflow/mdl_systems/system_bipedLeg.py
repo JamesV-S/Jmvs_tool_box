@@ -339,8 +339,8 @@ class SystemBipedLeg:
 
         # Add follow attr to ik shoulder ctrl
         utils.add_locked_attrib(ik_ctrl_target, ["Follows"])
-        utils.add_float_attrib(ik_ctrl_target, ["follow_Leg"], [0.0, 1.0], True)
-        cmds.setAttr(f"{ik_ctrl_target}.follow_Leg", 1)
+        utils.add_float_attrib(ik_ctrl_target, ["Follow_Leg"], [0.0, 1.0], True)
+        cmds.setAttr(f"{ik_ctrl_target}.Follow_Leg", 1)
         # cr blendMatrix seyup to feed to fk ctrl/rigJnt shoulder. 
         MM_ankleBase = f"MM_{self.dm.mdl_nm}_iAnkle_limbRootBase_{self.dm.unique_id}_{self.dm.side}"
         MM_limbRootIk = f"MM_{self.dm.mdl_nm}_ikAnkle_limbRootCtrl_{self.dm.unique_id}_{self.dm.side}"
@@ -348,8 +348,12 @@ class SystemBipedLeg:
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_ankleBase)
         utils.cr_node_if_not_exists(1, 'multMatrix', MM_limbRootIk)
         utils.cr_node_if_not_exists(1, 'blendMatrix', BM_ankleIk, 
-                                    {"target[0].scaleWeight":0, 
-                                     "target[0].shearWeight":0})
+                                    {
+                                    f"target[0].scaleWeight":0,
+                                    f"target[0].shearWeight":0,
+                                    f"target[0].rotateWeight":1,
+                                    f"target[0].translateWeight":1
+                                    })
         
         # MM_Base
         utils.set_transformation_matrix(list(self.dm.ik_pos_dict.values())[-1], list(self.dm.ik_rot_dict.values())[-1], f"{MM_ankleBase}{utils.Plg.mtx_ins[0]}")         
@@ -370,8 +374,10 @@ class SystemBipedLeg:
         # BM_ankleIK
         utils.connect_attr(f"{MM_ankleBase}{utils.Plg.mtx_sum_plg}", f"{BM_ankleIk}{utils.Plg.inp_mtx_plg}")
         utils.connect_attr(f"{MM_limbRootIk}{utils.Plg.mtx_sum_plg}", f"{BM_ankleIk}{utils.Plg.target_mtx[0]}")
-        utils.connect_attr(f"{ik_ctrl_target}.follow_Leg", f"{BM_ankleIk}.target[0].translateWeight")
-        utils.connect_attr(f"{ik_ctrl_target}.follow_Leg", f"{BM_ankleIk}.target[0].rotateWeight")
+        # utils.connect_attr(f"{ik_ctrl_target}.Follow_Leg", f"{BM_ankleIk}.target[0].translateWeight")
+        # utils.connect_attr(f"{ik_ctrl_target}.Follow_Leg", f"{BM_ankleIk}.target[0].rotateWeight")
+        utils.connect_attr(f"{ik_ctrl_target}.Follow_Leg", f"{BM_ankleIk}.target[0].weight")
+        
         utils.connect_attr(f"{BM_ankleIk}{utils.Plg.out_mtx_plg}", f"{ik_ctrl_target}{utils.Plg.opm_plg}")
         
 

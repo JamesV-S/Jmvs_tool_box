@@ -31,12 +31,12 @@ def gather_folders_to_add_to_list(the_list, append_list, *args):
         the_list (list): Folder name
         *args (string: the folder names that make up the directory path to 'the_list' items. 
     '''
-    from utils import utils_os
-    importlib.reload(utils_os)
-    folder_list = the_list
-    for fld in folder_list:
-        dr = os.path.join(utils_os.create_directory(*args, fld))
-        append_list.append(dr)
+    # from utils import utils_os
+    # importlib.reload(utils_os)
+    # folder_list = the_list
+    # for fld in folder_list:
+    #     dr = os.path.join(utils_os.create_directory(*args, fld))
+    #     append_list.append(dr)
 
 
 def updating_paths():
