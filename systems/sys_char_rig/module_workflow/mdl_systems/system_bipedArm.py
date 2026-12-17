@@ -528,7 +528,6 @@ class SystemBipedArm:
         return skn_jnt_wrist_ik_plg, skn_jnt_wrist_fk_plg
     
     
-        # Class version of `wire_ctrl_ik_wrist()`:
     class cls_wire_jnt_skn_wristt():
         def __init__(self, data_manager, skn_jnt_wrist, logic_jnt_list, 
                      fk_ctrl_list, ik_ctrl_list, orient_end=True):
@@ -924,8 +923,8 @@ class SystemBipedArm:
         # wire connections Upper
             # offset > mm.[1]
         shp_low_pos = cmds.xform(shaper_lower, q=1, translation=1, ws=1)
-        low_cv_1_offset = [x - y for x, y in zip(shp_low_pos, lower_cv_intermediate_pos_ls[0])]
-        low_cv_2_offset = [x - y for x, y in zip(shp_low_pos, lower_cv_intermediate_pos_ls[1])]
+        low_cv_1_offset = [x - y for x, y in zip(lower_cv_intermediate_pos_ls[0], shp_low_pos)]
+        low_cv_2_offset = [x - y for x, y in zip(lower_cv_intermediate_pos_ls[1], shp_low_pos)]
 
         low_cv_1_offset[1:] = [0.0] * len(low_cv_1_offset[1:])
         low_cv_2_offset[1:] = [0.0] * len(low_cv_2_offset[1:])

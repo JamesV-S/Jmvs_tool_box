@@ -699,10 +699,15 @@ class ModuleBP:
         # > shaper_upper.opm
         bm_shaper_upper = f"BM_{shaper_upper}"
         am_shaper_upper = f"AM_{shaper_upper}"
-        utils.cr_node_if_not_exists(0, 'blendMatrix', bm_shaper_upper)
-        for blend_attr in ["scaleWeight", "rotateWeight", "shearWeight"]:
-            cmds.setAttr(f"{bm_shaper_upper}.target[0].{blend_attr}", 0)
-        cmds.setAttr(f"{bm_shaper_upper}.target[0].translateWeight", 0.5)
+        utils.cr_node_if_not_exists(0, 'blendMatrix', bm_shaper_upper, 
+                                    {
+                                    f"target[0].scaleWeight":0,
+                                    f"target[0].shearWeight":0,
+                                    f"target[0].rotateWeight":0,
+                                    f"target[0].translateWeight":1
+                                    })
+        cmds.setAttr(f"{bm_shaper_upper}.target[0].weight", 0.5)
+                
         utils.cr_node_if_not_exists(0, 'aimMatrix', am_shaper_upper)
             
             # ik_hip.opm > bm_shaper_upper.inputMatrix plug
@@ -719,10 +724,15 @@ class ModuleBP:
         # > shaper_lower.opm
         bm_shaper_lower = f"BM_{shaper_lower}"
         am_shaper_lower = f"AM_{shaper_lower}"
-        utils.cr_node_if_not_exists(0, 'blendMatrix', bm_shaper_lower)
-        for blend_attr in ["scaleWeight", "rotateWeight", "shearWeight"]:
-            cmds.setAttr(f"{bm_shaper_lower}.target[0].{blend_attr}", 0)
-        cmds.setAttr(f"{bm_shaper_lower}.target[0].translateWeight", 0.5)
+        utils.cr_node_if_not_exists(0, 'blendMatrix', bm_shaper_lower,
+                                    {
+                                    f"target[0].scaleWeight":0,
+                                    f"target[0].shearWeight":0,
+                                    f"target[0].rotateWeight":0,
+                                    f"target[0].translateWeight":0.5
+                                    })
+        cmds.setAttr(f"{bm_shaper_lower}.target[0].weight", 0.5)
+        
         utils.cr_node_if_not_exists(0, 'aimMatrix', am_shaper_lower, {"primaryInputAxisX":-1})
             # ik_hip.opm > bm_shaper_lower.inputMatrix plug
         utils.connect_attr(f"{shaper_main}{utils.Plg.wld_mtx_plg}", f"{bm_shaper_lower}{utils.Plg.inp_mtx_plg}")

@@ -87,42 +87,44 @@ class BuildBipedArm(module_blueprint.ModuleBP, system_bipedArm.SystemBipedArm):
                             bc_ikfk_stretch, logic_ik_hdl,
                             fk_ctrl_grp, ik_ctrl_grp)
         
-        # #------
-        # # twist limb setup
-        #     # cr twist curves & skn joints
-        # cv_upper, upper_cv_intermediate_pos_ls = self.cr_logic_curves("upper", self.dm.skel_pos_dict['shoulder'], self.dm.skel_pos_dict['elbow'])
-        # cv_lower, lower_cv_intermediate_pos_ls = self.cr_logic_curves("lower", self.dm.skel_pos_dict['elbow'], self.dm.skel_pos_dict['wrist'])
+        #------
+        # twist limb setup
+            # cr twist curves & skn joints
+        cv_upper, upper_cv_intermediate_pos_ls = self.cr_logic_curves("upper", self.dm.skel_pos_dict['shoulder'], self.dm.skel_pos_dict['elbow'])
+        cv_lower, lower_cv_intermediate_pos_ls = self.cr_logic_curves("lower", self.dm.skel_pos_dict['elbow'], self.dm.skel_pos_dict['wrist'])
         
-        # sknUpper_jnt_chain = self.cr_skn_twist_joint_chain("upper", cv_upper, logic_jnt_list[0], 'zdown')
-        # sknLower_jnt_chain = self.cr_skn_twist_joint_chain("lower", cv_lower, logic_jnt_list[1], 'zdown')
+        sknUpper_jnt_chain = self.cr_skn_twist_joint_chain("upper", cv_upper, logic_jnt_list[0], 'zdown')
+        sknLower_jnt_chain = self.cr_skn_twist_joint_chain("lower", cv_lower, logic_jnt_list[1], 'zdown')
 
-        #     # shaper controls: (drives the twist joints to follow the rig)
-        # unorganised_shaper_ctrl_list = ["ctrl_shp_bipedArm_main_0_L", "ctrl_shp_bipedArm_middle_0_L", 
-        #                     "ctrl_shp_bipedArm_upper_0_L", "ctrl_shp_bipedArm_lower_0_L"]
-        # shaper_ctrl_list = self.organise_ctrl_shaper_list(unorganised_shaper_ctrl_list)
-        # shaper_ctrl_grp = self.group_ctrls(shaper_ctrl_list, "shaper")
-        # self.wire_shaper_ctrls(shaper_ctrl_list, logic_jnt_list, shaper_plug, shaper_ctrl_grp)
-        # self.wire_shaper_ctrls_to_curves(shaper_ctrl_list, cv_upper, cv_lower, upper_cv_intermediate_pos_ls, lower_cv_intermediate_pos_ls, logic_jnt_list)
+            # shaper controls: (drives the twist joints to follow the rig)
+        unorganised_shaper_ctrl_list = ["ctrl_shp_bipedArm_main_0_L", "ctrl_shp_bipedArm_middle_0_L", 
+                            "ctrl_shp_bipedArm_upper_0_L", "ctrl_shp_bipedArm_lower_0_L"]
+        shaper_ctrl_list = self.organise_ctrl_shaper_list(unorganised_shaper_ctrl_list)
+        print(f" ¬ shaper_ctrl_list = {shaper_ctrl_list}")
+        shaper_ctrl_grp = self.group_ctrls(shaper_ctrl_list, "shaper")
+
+        self.wire_shaper_ctrls(shaper_ctrl_list, logic_jnt_list, shaper_plug, shaper_ctrl_grp)
+        self.wire_shaper_ctrls_to_curves(shaper_ctrl_list, cv_upper, cv_lower, upper_cv_intermediate_pos_ls, lower_cv_intermediate_pos_ls, logic_jnt_list)
     
         #     # twist operations
-        # hdl_upper, hdl_lower = self.cr_twist_ik_spline(logic_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower)
-        # self.wire_parent_skn_twist_joint_matrix(sknUpper_jnt_chain, sknLower_jnt_chain, self.dm.ik_ctrl_list[1], logic_jnt_list[1], self.dm.skel_pos_dict, self.dm.skel_rot_dict)
-        # fm_upp_global, fm_low_global = self.wire_skn_twist_joints_stretch(input_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower)
-        # self.wire_skn_twist_joints_volume(input_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower, stretch_vol_plug, fm_upp_global, fm_low_global, d_shld_elb, d_elb_wrist)
-        # self.wire_rotations_on_twist_joints(self.dm.ik_ctrl_list[1], logic_jnt_list[0], logic_jnt_list[1], skn_jnt_wrist, hdl_upper, hdl_lower)
+        hdl_upper, hdl_lower = self.cr_twist_ik_spline(logic_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower)
+        self.wire_parent_skn_twist_joint_matrix(sknUpper_jnt_chain, sknLower_jnt_chain, self.dm.ik_ctrl_list[1], logic_jnt_list[1], self.dm.skel_pos_dict, self.dm.skel_rot_dict)
+        fm_upp_global, fm_low_global = self.wire_skn_twist_joints_stretch(input_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower)
+        self.wire_skn_twist_joints_volume(input_grp, sknUpper_jnt_chain, sknLower_jnt_chain, cv_upper, cv_lower, stretch_vol_plug, fm_upp_global, fm_low_global, d_shld_elb, d_elb_wrist)
+        self.wire_rotations_on_twist_joints(self.dm.ik_ctrl_list[1], logic_jnt_list[0], logic_jnt_list[1], skn_jnt_wrist, hdl_upper, hdl_lower)
 
-        # # - - - - - - -
-        # # Phase 3 - finalising
-        # self.group_jnts_skn(joint_grp, [skn_jnt_clav, skn_jnt_wrist], [sknUpper_jnt_chain, sknLower_jnt_chain])
-        # self.group_logic_elements(logic_grp, logic_jnt_list, logic_ik_hdl, [cv_upper, cv_lower])
+        # - - - - - - -
+        # Phase 3 - finalising
+        self.group_jnts_skn(joint_grp, [skn_jnt_clav, skn_jnt_wrist], [sknUpper_jnt_chain, sknLower_jnt_chain])
+        self.group_logic_elements(logic_grp, logic_jnt_list, logic_ik_hdl, [cv_upper, cv_lower])
 
-        # self.parent_ik_ctrls_out(self.dm.ik_ctrl_list)
-        # self.lock_ctrl_attributes(self.dm.fk_ctrl_list)
+        self.parent_ik_ctrls_out(self.dm.ik_ctrl_list)
+        self.lock_ctrl_attributes(self.dm.fk_ctrl_list)
 
-        # self.output_group_setup(self.dm.output_hook_mtx_list)
+        self.output_group_setup(self.dm.output_hook_mtx_list)
 
-        # self.group_module(self.dm.mdl_nm, self.dm.unique_id, self.dm.side,
-        #             input_grp, output_grp, 
-        #             f"grp_ctrls_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
-        #             f"grp_joints_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
-        #             f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")
+        self.group_module(self.dm.mdl_nm, self.dm.unique_id, self.dm.side,
+                    input_grp, output_grp, 
+                    f"grp_ctrls_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
+                    f"grp_joints_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}", 
+                    f"grp_logic_{self.dm.mdl_nm}_{self.dm.unique_id}_{self.dm.side}")
